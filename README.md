@@ -56,10 +56,11 @@ npm start            # serves client + API on http://localhost:3001
    on the phones. Majority ejects.
 7. Win: all tasks done or all impostors ejected (crew) — parity or timer (impostors).
 
-## Smoke test
+## Tests
 
 ```bash
-npm run smoke   # boots the server and simulates a 3-player game via sockets
+npm test        # 13 game-logic unit tests (roles, tasks, votes, timers, reattach, sabotage)
+npm run smoke   # boots the server and simulates two full games via sockets (14 checks)
 ```
 
 ## Structure

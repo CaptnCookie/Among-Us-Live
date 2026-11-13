@@ -13,6 +13,7 @@
     "dev:client": "npm run dev -w client",
     "build": "npm run build -w shared && npm run build -w server && npm run build -w client",
     "start": "npm run start -w server",
-    "smoke": "node server/scripts/smoke.mjs"
+    "smoke": "node server/scripts/smoke.mjs",
+    "test": "node --import tsx --test --test-force-exit server/test/game.test.ts"
   }
 }

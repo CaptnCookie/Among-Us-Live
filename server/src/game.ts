@@ -66,6 +66,15 @@ export class Room {
     if (isHost) this.hostId = id;
   }
 
+  reattach(name: string, newId: string): void {
+    const p = this.players.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    if (!p) throw new Error('PLAYER_NOT_FOUND');
+    if (p.connected && p.id !== newId) throw new Error('NAME_TAKEN');
+    p.id = newId;
+    p.connected = true;
+    if (p.isHost) this.hostId = newId;
+  }
+
   removePlayer(id: string): void {
     const p = this.players.find((x) => x.id === id);
     if (!p) return;
@@ -148,6 +157,14 @@ export class Room {
     return this.tasks.filter((t) => !t.done);
   }
 
+  private checkSessionExpiry(): boolean {
+    if (this.phase === 'playing' && this.sessionEndsAt && this.sessionEndsAt <= Date.now()) {
+      this.finish('impostor', 'timer');
+      return true;
+    }
+    return false;
+  }
+
   private checkWin(): boolean {
     if (this.phase === 'gameover') return true;
     if (this.remainingTasks().length === 0) {
@@ -172,9 +189,7 @@ export class Room {
   }
 
   completeTask(playerId: string, taskId: string, stationCodeStr: string): void {
-    const expected = stationCode(this.code, '');
     if (!stationCodeStr.startsWith(`AUL:${this.code}:`)) throw new Error('WRONG_ROOM_CODE');
-    void expected;
     const task = this.tasks.find((t) => t.id === taskId);
     if (!task || task.assignedTo !== playerId) throw new Error('NOT_YOUR_TASK');
     if (task.done) throw new Error('ALREADY_DONE');
@@ -217,11 +232,8 @@ export class Room {
     if (!p || p.ghost) throw new Error('NOT_TAGGED');
     p.ghost = true;
     if (this.checkWin()) return;
-    const remainingCrewTasks = this.tasks.some((t) => t.assignedTo === playerId && !t.done);
-    if (remainingCrewTasks) {
-      this.meetingReason = 'tag';
-      this.beginDiscussion();
-    }
+    this.meetingReason = 'tag';
+    this.beginDiscussion();
   }
 
   callMeeting(byId: string, reason: MeetingReason): void {
@@ -291,6 +303,8 @@ export class Room {
       this.finish('crew', 'ejected');
       return;
     }
+    if (this.checkSessionExpiry()) return;
+    this.scheduleSessionEnd();
     this.checkWin();
   }
 
@@ -411,8 +425,13 @@ export function registerGameHandlers(io: Server): void {
       respond(cb, () => {
         const target = manager.get(String(code ?? '').toUpperCase());
         if (!target) throw new Error('ROOM_NOT_FOUND');
-        if (target.phase !== 'lobby') throw new Error('GAME_IN_PROGRESS');
         const cleanName = String(name ?? '').trim().slice(0, 20) || 'Player';
+        if (target.phase !== 'lobby') {
+          target.reattach(cleanName, socket.id);
+          room = target;
+          socket.join(target.code);
+          return;
+        }
         if (target.players.some((p) => p.name.toLowerCase() === cleanName.toLowerCase() && p.connected)) {
           throw new Error('NAME_TAKEN');
         }

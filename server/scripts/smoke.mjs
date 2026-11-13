@@ -124,8 +124,6 @@ try {
   const impSock2 = { host, p2, p3 }[impEntry2[0]];
   const crewEntry2 = Object.entries(views2).find(([, v]) => v.you.role === 'crew');
 
-  const meetingP = nextUpdate(crewEntry2[1] ? p2 : p2);
-  void meetingP;
   const callRes = await emit(impSock2, 'meeting:call', 'emergency');
   check('meeting call ok', callRes.ok && callRes.data.phase === 'meeting');
 
@@ -139,10 +137,7 @@ try {
   const afterVote = await emit(p3, 'meeting:vote', null);
   check('skip vote returns to playing', afterVote.ok && afterVote.data.phase === 'playing');
 
-  const crewSock2 = { host, p2, p3 }[crewEntry2[0]];
   const otherCrew = Object.entries(views2).find(([n, v]) => v.you.role === 'crew' && n !== crewEntry2[0]);
-  const taggedP = nextUpdate(otherCrew[1].you.id === views2.p2.you.id ? p2 : p3);
-  void taggedP;
   await emit(impSock2, 'tag:player', otherCrew[1].you.id);
   const confirmRes = await emit(otherCrew[0] === 'p2' ? p2 : p3, 'tag:confirm');
   check('tag -> ghost -> impostor parity win', confirmRes.ok && confirmRes.data.phase === 'gameover' && confirmRes.data.winner === 'impostor');

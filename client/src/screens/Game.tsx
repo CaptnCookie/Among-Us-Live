@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Lang, RoomView, Task } from '@aul/shared';
 import { stationCode } from '@aul/shared';
 import { socket } from '../socket';

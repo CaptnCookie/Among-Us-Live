@@ -1,0 +1,205 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Server } from 'socket.io';
+import { DEFAULT_SETTINGS, stationCode } from '@aul/shared';
+import { Room } from '../src/game.js';
+
+const io = { to: () => ({ emit: () => {} }) } as unknown as Server;
+
+function makeRoom(playerCount: number, overrides: Partial<typeof DEFAULT_SETTINGS> = {}): Room {
+  const room = new Room(io, 'TEST');
+  for (let i = 0; i < playerCount; i++) room.addPlayer(`p${i}`, `Player${i}`, i === 0);
+  room.settings = { ...DEFAULT_SETTINGS, ...overrides };
+  return room;
+}
+
+function crewOf(room: Room) {
+  return room.players.filter((p) => p.role === 'crew');
+}
+
+function impostorOf(room: Room) {
+  return room.players.find((p) => p.role === 'impostor')!;
+}
+
+test('start assigns the configured number of impostors and deals tasks to crew only', () => {
+  const room = makeRoom(7, { impostorCount: 2, tasksPerCrew: 3 });
+  room.start();
+  assert.equal(room.players.filter((p) => p.role === 'impostor').length, 2);
+  const crew = crewOf(room);
+  assert.equal(crew.length, 5);
+  assert.equal(room.tasks.length, 15);
+  assert.ok(room.tasks.every((t) => crew.some((c) => c.id === t.assignedTo)));
+});
+
+test('task completion requires a code from this room and the correct station', () => {
+  const room = makeRoom(3);
+  room.start();
+  const crew = crewOf(room)[0];
+  const task = room.tasks.find((t) => t.assignedTo === crew.id)!;
+
+  assert.throws(() => room.completeTask(crew.id, task.id, 'AUL:OTHER:A'), /WRONG_ROOM_CODE/);
+  const wrongStation = 'ABCDEFGH'.split('').find((s) => s !== task.stationId)!;
+  assert.throws(() => room.completeTask(crew.id, task.id, stationCode('TEST', wrongStation)), /WRONG_STATION/);
+  assert.throws(() => room.completeTask('pX', task.id, stationCode('TEST', task.stationId)), /NOT_YOUR_TASK/);
+
+  room.completeTask(crew.id, task.id, stationCode('TEST', task.stationId));
+  assert.ok(task.done);
+  assert.throws(() => room.completeTask(crew.id, task.id, stationCode('TEST', task.stationId)), /ALREADY_DONE/);
+});
+
+test('crew wins when all tasks are completed', () => {
+  const room = makeRoom(3, { tasksPerCrew: 2 });
+  room.start();
+  for (const crew of crewOf(room)) {
+    for (const task of room.tasks.filter((t) => t.assignedTo === crew.id)) {
+      room.completeTask(crew.id, task.id, stationCode('TEST', task.stationId));
+    }
+  }
+  assert.equal(room.phase, 'gameover');
+  assert.equal(room.winner, 'crew');
+  assert.equal(room.winReason, 'tasks');
+});
+
+test('majority vote ejects the impostor and crew wins', () => {
+  const room = makeRoom(5);
+  room.start();
+  const impostor = impostorOf(room);
+  const crew = crewOf(room);
+
+  room.callMeeting(crew[0].id, 'emergency');
+  room.skipDiscussion(crew[0].id);
+  for (const c of crew) room.castVote(c.id, impostor.id);
+  room.castVote(impostor.id, crew[0].id);
+
+  assert.equal(room.phase, 'gameover');
+  assert.equal(room.winner, 'crew');
+  assert.equal(room.winReason, 'ejected');
+  assert.ok(impostor.ghost);
+});
+
+test('tied or skipped vote ejects nobody and returns to playing', () => {
+  const room = makeRoom(3);
+  room.start();
+  const impostor = impostorOf(room);
+  const crew = crewOf(room);
+
+  room.callMeeting(crew[0].id, 'report');
+  room.skipDiscussion(crew[0].id);
+  room.castVote(impostor.id, crew[0].id);
+  room.castVote(crew[0].id, impostor.id);
+  room.castVote(crew[1].id, null);
+
+  assert.equal(room.phase, 'playing');
+  assert.equal(room.voteResult?.ejected, null);
+  assert.ok(room.players.every((p) => !p.ghost));
+});
+
+test('ghosts cannot vote', () => {
+  const room = makeRoom(3);
+  room.start();
+  const impostor = impostorOf(room);
+  const crew = crewOf(room);
+
+  room.tagImpostorAction(impostor.id, crew[0].id);
+  room.confirmTag(crew[0].id);
+  assert.ok(crew[0].ghost);
+  assert.throws(() => room.castVote(crew[0].id, impostor.id), /GHOST_CANNOT_VOTE/);
+});
+
+test('tagging down to parity makes impostors win immediately', () => {
+  const room = makeRoom(3);
+  room.start();
+  const impostor = impostorOf(room);
+  const crew = crewOf(room);
+
+  room.tagImpostorAction(impostor.id, crew[0].id);
+  room.confirmTag(crew[0].id);
+
+  assert.equal(room.phase, 'gameover');
+  assert.equal(room.winner, 'impostor');
+  assert.equal(room.winReason, 'impostors_equal');
+});
+
+test('a tag that does not reach parity triggers a tag meeting', () => {
+  const room = makeRoom(5);
+  room.start();
+  const impostor = impostorOf(room);
+  const crew = crewOf(room);
+
+  room.tagImpostorAction(impostor.id, crew[0].id);
+  room.confirmTag(crew[0].id);
+
+  assert.equal(room.phase, 'meeting');
+  assert.equal(room.meetingReason, 'tag');
+  assert.ok(crew[0].ghost);
+});
+
+test('session timer expiry while playing makes impostors win', async () => {
+  const room = makeRoom(3, { sessionSeconds: 1 });
+  room.start();
+  assert.equal(room.phase, 'playing');
+  await new Promise((r) => setTimeout(r, 1400));
+  assert.equal(room.phase, 'gameover');
+  assert.equal(room.winner, 'impostor');
+  assert.equal(room.winReason, 'timer');
+});
+
+test('session expiring during a meeting still ends the game after the vote resolves', async () => {
+  const room = makeRoom(3, { sessionSeconds: 1, discussionSeconds: 1, votingSeconds: 60 });
+  room.start();
+  room.callMeeting('p0', 'emergency');
+  room.skipDiscussion('p0');
+  assert.equal(room.phase, 'voting');
+  await new Promise((r) => setTimeout(r, 1300));
+  room.castVote('p0', null);
+  room.castVote('p1', null);
+  room.castVote('p2', null);
+  assert.equal(room.phase, 'gameover');
+  assert.equal(room.winner, 'impostor');
+  assert.equal(room.winReason, 'timer');
+});
+
+test('a disconnected player can reattach with their name and keeps role and host flag', () => {
+  const room = makeRoom(4);
+  room.start();
+  const impostor = impostorOf(room);
+  room.removePlayer(impostor.id);
+  assert.ok(!impostor.connected);
+
+  room.reattach(impostor.name, 'new-socket');
+  assert.equal(impostor.id, 'new-socket');
+  assert.ok(impostor.connected);
+  assert.equal(impostor.role, 'impostor');
+
+  const host = room.players.find((p) => p.isHost)!;
+  room.removePlayer(host.id);
+  room.reattach(host.name, 'host-socket');
+  assert.equal(room.hostId, 'host-socket');
+
+  assert.throws(() => room.reattach('Nobody', 'x'), /PLAYER_NOT_FOUND/);
+});
+
+test('only the host can change settings and only in the lobby', () => {
+  const room = makeRoom(3);
+  assert.throws(() => room.updateSettings('p1', { tasksPerCrew: 9 }), /ONLY_HOST/);
+  room.updateSettings('p0', { tasksPerCrew: 9 });
+  assert.equal(room.settings.tasksPerCrew, 9);
+  room.start();
+  assert.throws(() => room.updateSettings('p0', { tasksPerCrew: 2 }), /ONLY_IN_LOBBY/);
+});
+
+test('sabotage is impostor-only and locking blocks task completion temporarily', () => {
+  const room = makeRoom(3);
+  room.start();
+  const impostor = impostorOf(room);
+  const crew = crewOf(room)[0];
+
+  assert.throws(() => room.sabotage('lock', crew.id), /ONLY_IMPOSTOR/);
+  room.sabotage('lock', impostor.id);
+  const locked = room.tasks.find((t) => t.lockedUntil && t.lockedUntil > Date.now());
+  assert.ok(locked, 'sabotage should lock one open task');
+  assert.throws(
+    () => room.completeTask(locked.assignedTo!, locked.id, stationCode('TEST', locked.stationId)),
+    /TASK_LOCKED/,
+  );
+});
