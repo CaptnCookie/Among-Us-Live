@@ -1,0 +1,128 @@
+import { useEffect, useState } from 'react';
+import type { Lang, RoomView } from '@aul/shared';
+import { socket } from '../socket';
+import Crewmate from '../components/Crewmate';
+import type { Notify } from '../App';
+
+type T = (key: string) => string;
+
+export default function Lobby({
+  t,
+  room,
+  lang,
+  setLang,
+  notify,
+  onLeave,
+}: {
+  t: T;
+  room: RoomView;
+  lang: Lang;
+  setLang: (l: Lang) => void;
+  notify: Notify;
+  onLeave: () => void;
+}) {
+  const isHost = room.you.id === room.hostId;
+  const canStart = room.players.length >= 3;
+  const [settings, setSettings] = useState(room.settings);
+
+  useEffect(() => setSettings(room.settings), [room.settings]);
+
+  const patch = (key: keyof RoomView['settings'], value: number) => {
+    const next = { ...settings, [key]: value };
+    setSettings(next);
+    socket.emit('settings:update', { [key]: value }, (res: { ok: boolean; error?: string }) => {
+      if (!res.ok) notify(t('err_ONLY_HOST'));
+    });
+  };
+
+  const start = () => {
+    socket.emit('game:start', (res: { ok: boolean; error?: string }) => {
+      if (!res.ok) notify(t('err_ONLY_HOST'));
+    });
+  };
+
+  return (
+    <div>
+      <div className="row">
+        <button className="btn ghostbtn" style={{ width: 'auto', padding: '8px 14px' }} onClick={onLeave}>
+          ←
+        </button>
+        <h1>{t('lobby')}</h1>
+        <div className="spacer" />
+        <button className="btn ghostbtn" style={{ width: 'auto', padding: '8px 14px' }} onClick={() => setLang(lang === 'en' ? 'de' : 'en')}>
+          {lang.toUpperCase()}
+        </button>
+      </div>
+
+      <div className="panel center">
+        <p className="muted">{t('shareCode')}</p>
+        <div className="code-big">{room.code}</div>
+        {isHost && (
+          <a className="btn info" href={`/qr-sheet?code=${room.code}`} target="_blank" rel="noreferrer">
+            {t('qrSheet')}
+          </a>
+        )}
+      </div>
+
+      <h2>
+        {t('players')} ({room.players.length})
+      </h2>
+      <ul className="player-list panel">
+        {room.players.map((p) => (
+          <li key={p.id}>
+            <Crewmate color={p.color} ghost={p.ghost} size={30} walk={!p.ghost} />
+            <span>{p.name}</span>
+            <div className="spacer" />
+            {p.isHost && <span className="badge host">host</span>}
+            {!p.connected && <span className="badge">offline</span>}
+          </li>
+        ))}
+      </ul>
+
+      {isHost ? (
+        <>
+          <h2>{t('settings')}</h2>
+          <div className="panel">
+            <NumberField label={t('impostorCount')} value={settings.impostorCount} min={1} onChange={(v) => patch('impostorCount', v)} />
+            <NumberField label={t('tasksPerCrew')} value={settings.tasksPerCrew} min={1} onChange={(v) => patch('tasksPerCrew', v)} />
+            <NumberField label={t('sessionMinutes')} value={Math.round(settings.sessionSeconds / 60)} min={1} onChange={(v) => patch('sessionSeconds', v * 60)} />
+            <NumberField label={t('discussionSeconds')} value={settings.discussionSeconds} min={15} onChange={(v) => patch('discussionSeconds', v)} />
+            <NumberField label={t('votingSeconds')} value={settings.votingSeconds} min={15} onChange={(v) => patch('votingSeconds', v)} />
+          </div>
+          <button className="btn primary" disabled={!canStart} onClick={start}>
+            {t('startGame')}
+          </button>
+          {!canStart && <p className="center muted">{t('needPlayers')}</p>}
+        </>
+      ) : (
+        <p className="center muted">{t('waitingForHost')}</p>
+      )}
+    </div>
+  );
+}
+
+function NumberField({
+  label,
+  value,
+  min,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  onChange: (v: number) => void;
+}) {
+  return (
+    <div className="row" style={{ margin: '8px 0' }}>
+      <span>{label}</span>
+      <div className="spacer" />
+      <button className="btn ghostbtn" style={{ width: 44, margin: 0 }} onClick={() => onChange(Math.max(min, value - 1))}>
+        −
+      </button>
+      <span style={{ minWidth: 34, textAlign: 'center', fontWeight: 700 }}>{value}</span>
+      <button className="btn ghostbtn" style={{ width: 44, margin: 0 }} onClick={() => onChange(value + 1)}>
+        +
+      </button>
+    </div>
+  );
+}

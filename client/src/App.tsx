@@ -1,0 +1,164 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { RoomView } from '@aul/shared';
+import type { Lang } from '@aul/shared';
+import { socket } from './socket';
+import { makeT } from './i18n';
+import Starfield from './components/Starfield';
+import RoleReveal from './components/RoleReveal';
+import Ejection from './components/Ejection';
+import MeetingBanner from './components/MeetingBanner';
+import Home from './screens/Home';
+import Lobby from './screens/Lobby';
+import Game from './screens/Game';
+import Meeting from './screens/Meeting';
+import GameOver from './screens/GameOver';
+import QrSheet from './screens/QrSheet';
+
+export type Notify = (message: string) => void;
+
+export default function App() {
+  const [lang, setLang] = useState<Lang>(() => (localStorage.getItem('aul-lang') as Lang) ?? 'en');
+  const [room, setRoom] = useState<RoomView | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
+  const [disconnected, setDisconnected] = useState(false);
+  const [showReveal, setShowReveal] = useState(false);
+  const [ejection, setEjection] = useState<{ name: string; color: number } | null>(null);
+  const [banner, setBanner] = useState<string | null>(null);
+  const prevPhase = useRef<string>('lobby');
+  const prevVoteResult = useRef<string | null>(null);
+  const prevMeeting = useRef<boolean>(false);
+
+  const t = useMemo(() => makeT(lang), [lang]);
+
+  useEffect(() => {
+    localStorage.setItem('aul-lang', lang);
+  }, [lang]);
+
+  useEffect(() => {
+    const onUpdate = (view: RoomView) => {
+      if (prevPhase.current === 'lobby' && view.phase === 'playing') {
+        setShowReveal(true);
+      }
+      if (view.voteResult?.ejected && view.voteResult.ejected !== prevVoteResult.current) {
+        const ejected = view.players.find((p) => p.id === view.voteResult?.ejected);
+        if (ejected) setEjection({ name: ejected.name, color: ejected.color });
+      }
+      prevVoteResult.current = view.voteResult?.ejected ?? null;
+      const inMeeting = view.phase === 'meeting';
+      if (inMeeting && !prevMeeting.current && view.meeting) {
+        setBanner(
+          view.meeting.reason === 'report'
+            ? t('meetingReport')
+            : view.meeting.reason === 'emergency'
+              ? t('meetingEmergency')
+              : t('meetingTag'),
+        );
+      }
+      prevMeeting.current = inMeeting;
+      prevPhase.current = view.phase;
+      setRoom(view);
+    };
+    const onClose = () => setRoom(null);
+    const onDisconnect = () => setDisconnected(true);
+    const onConnect = () => setDisconnected(false);
+    socket.on('room:update', onUpdate);
+    socket.on('room:close', onClose);
+    socket.on('disconnect', onDisconnect);
+    socket.on('connect', onConnect);
+    return () => {
+      socket.off('room:update', onUpdate);
+      socket.off('room:close', onClose);
+      socket.off('disconnect', onDisconnect);
+      socket.off('connect', onConnect);
+    };
+  }, [t]);
+
+  useEffect(() => {
+    if (!flash) return;
+    const id = setTimeout(() => setFlash(null), 3500);
+    return () => clearTimeout(id);
+  }, [flash]);
+
+  const notify = useCallback<Notify>((message) => setFlash(message), []);
+
+  if (window.location.pathname === '/qr-sheet') {
+    return <QrSheet lang={lang} setLang={setLang} />;
+  }
+
+  const leave = () => {
+    socket.emit('room:leave');
+    setRoom(null);
+  };
+
+  const alarmActive = !!room?.alarmUntil && room.alarmUntil > Date.now();
+  const progress = room ? (room.taskProgress.total > 0 ? room.taskProgress.done / room.taskProgress.total : 0) : 0;
+
+  return (
+    <>
+      <Starfield />
+      <div className={`app ${alarmActive ? 'shake' : ''}`}>
+        {room?.phase === 'playing' && (
+          <div className="taskbar">
+            <span className="taskbar-label">TASKS</span>
+            <div className="taskbar-track">
+              <div className="taskbar-fill" style={{ width: `${Math.round(progress * 100)}%` }} />
+            </div>
+            {room.sessionEndsAt && <SessionTimer endsAt={room.sessionEndsAt} />}
+          </div>
+        )}
+        {alarmActive && <div className="alarm-overlay">{t('alarm')}</div>}
+
+        {!room ? (
+          <Home t={t} lang={lang} setLang={setLang} notify={notify} disconnected={disconnected} />
+        ) : room.phase === 'lobby' ? (
+          <Lobby t={t} room={room} lang={lang} setLang={setLang} notify={notify} onLeave={leave} />
+        ) : room.phase === 'meeting' || room.phase === 'voting' ? (
+          <Meeting t={t} room={room} lang={lang} notify={notify} />
+        ) : room.phase === 'gameover' ? (
+          <GameOver t={t} room={room} lang={lang} onLeave={leave} />
+        ) : (
+          <Game t={t} room={room} lang={lang} notify={notify} onLeave={leave} />
+        )}
+
+        {flash && <div className="panel flash-message">{flash}</div>}
+
+        {showReveal && room && room.you.role && (
+          <RoleReveal
+            isImpostor={room.you.role === 'impostor'}
+            color={room.players.find((p) => p.id === room.you.id)?.color ?? 0}
+            title={room.you.role === 'impostor' ? t('impostorYou') : t('crewYou')}
+            goal={room.you.role === 'impostor' ? t('impostorGoal') : t('crewGoal')}
+            onDone={() => setShowReveal(false)}
+          />
+        )}
+
+        {ejection && (
+          <Ejection
+            name={ejection.name}
+            color={ejection.color}
+            text={t('ejected')}
+            onDone={() => setEjection(null)}
+          />
+        )}
+
+        {banner && <MeetingBanner text={banner} urgent onDone={() => setBanner(null)} />}
+      </div>
+    </>
+  );
+}
+
+function SessionTimer({ endsAt }: { endsAt: number }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const remaining = Math.max(0, Math.floor((endsAt - now) / 1000));
+  const mm = String(Math.floor(remaining / 60)).padStart(2, '0');
+  const ss = String(remaining % 60).padStart(2, '0');
+  return (
+    <span style={{ fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>
+      {mm}:{ss}
+    </span>
+  );
+}

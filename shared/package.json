@@ -1,0 +1,13 @@
+{
+  "name": "@aul/shared",
+  "version": "0.1.0",
+  "private": true,
+  "main": "./index.ts",
+  "types": "./index.ts",
+  "scripts": {
+    "build": "tsc --project ."
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0"
+  }
+}

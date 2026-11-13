@@ -1,0 +1,497 @@
+import {
+  DEFAULT_SETTINGS,
+  STATIONS,
+  stationCode,
+  type GamePhase,
+  type GameSettings,
+  type MeetingReason,
+  type PlayerState,
+  type RoomView,
+  type Role,
+  type SabotageType,
+  type Task,
+  type VoteTally,
+  type WinReason,
+} from '@aul/shared';
+import { TASK_PACK } from '@aul/shared/tasks';
+import type { Server, Socket } from 'socket.io';
+
+const ALARM_SECONDS = 10;
+const LOCK_SECONDS = 60;
+const EJECTION_BROADCAST_MS = 5000;
+
+function makeCode(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < 4; i++) out += alphabet[Math.floor(Math.random() * alphabet.length)];
+  return out;
+}
+
+function shuffle<T>(arr: T[]): T[] {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+export class Room {
+  code: string;
+  hostId = '';
+  phase: GamePhase = 'lobby';
+  settings: GameSettings = { ...DEFAULT_SETTINGS };
+  players: PlayerState[] = [];
+  tasks: Task[] = [];
+  votes = new Map<string, string | null>();
+  meetingReason: MeetingReason | null = null;
+  discussionEndsAt: number | null = null;
+  votingEndsAt: number | null = null;
+  voteResult: RoomView['voteResult'] = null;
+  alarmUntil: number | null = null;
+  winner: Role | null = null;
+  winReason: WinReason | null = null;
+  sessionEndsAt: number | null = null;
+  private timers: NodeJS.Timeout[] = [];
+
+  constructor(public io: Server, code: string) {
+    this.code = code;
+  }
+
+  addPlayer(id: string, name: string, isHost: boolean): void {
+    const used = new Set(this.players.map((p) => p.color));
+    let color = 0;
+    while (used.has(color)) color++;
+    this.players.push({ id, name, isHost, role: null, ghost: false, connected: true, color });
+    if (isHost) this.hostId = id;
+  }
+
+  removePlayer(id: string): void {
+    const p = this.players.find((x) => x.id === id);
+    if (!p) return;
+    if (this.phase === 'lobby') {
+      this.players = this.players.filter((x) => x.id !== id);
+      if (this.hostId === id && this.players.length > 0) {
+        this.hostId = this.players[0].id;
+        this.players[0].isHost = true;
+      }
+    } else {
+      p.connected = false;
+    }
+  }
+
+  alivePlayers(): PlayerState[] {
+    return this.players.filter((p) => !p.ghost);
+  }
+
+  aliveImpostors(): PlayerState[] {
+    return this.alivePlayers().filter((p) => p.role === 'impostor');
+  }
+
+  aliveCrew(): PlayerState[] {
+    return this.alivePlayers().filter((p) => p.role === 'crew');
+  }
+
+  start(): void {
+    const count = this.players.length;
+    const impostorCount = Math.max(1, Math.min(this.settings.impostorCount, Math.floor((count - 1) / 2) || 1));
+    const order = shuffle(this.players.map((p) => p.id));
+    const impostors = new Set(order.slice(0, impostorCount));
+    for (const p of this.players) p.role = impostors.has(p.id) ? 'impostor' : 'crew';
+    for (const p of this.players) p.ghost = false;
+
+    const crew = this.players.filter((p) => p.role === 'crew');
+    const templates = shuffle(TASK_PACK);
+    this.tasks = [];
+    let t = 0;
+    for (const player of crew) {
+      for (let i = 0; i < this.settings.tasksPerCrew; i++) {
+        const template = templates[t % templates.length];
+        const station = STATIONS[(t + Math.floor(Math.random() * STATIONS.length)) % STATIONS.length];
+        this.tasks.push({
+          id: `t${t}`,
+          stationId: station.id,
+          text: template.text,
+          assignedTo: player.id,
+          done: false,
+          lockedUntil: null,
+        });
+        t++;
+      }
+    }
+
+    this.phase = 'playing';
+    this.votes.clear();
+    this.voteResult = null;
+    this.winner = null;
+    this.winReason = null;
+    this.alarmUntil = null;
+    this.sessionEndsAt = Date.now() + this.settings.sessionSeconds * 1000;
+    this.scheduleSessionEnd();
+  }
+
+  private scheduleSessionEnd(): void {
+    this.clearTimers();
+    if (!this.sessionEndsAt) return;
+    const ms = Math.max(0, this.sessionEndsAt - Date.now());
+    this.timers.push(setTimeout(() => {
+      if (this.phase === 'playing') this.finish('impostor', 'timer');
+    }, ms + 100));
+  }
+
+  clearTimers(): void {
+    for (const t of this.timers) clearTimeout(t);
+    this.timers = [];
+  }
+
+  private remainingTasks(): Task[] {
+    return this.tasks.filter((t) => !t.done);
+  }
+
+  private checkWin(): boolean {
+    if (this.phase === 'gameover') return true;
+    if (this.remainingTasks().length === 0) {
+      this.finish('crew', 'tasks');
+      return true;
+    }
+    if (this.aliveImpostors().length >= this.aliveCrew().length && this.aliveImpostors().length > 0) {
+      this.finish('impostor', 'impostors_equal');
+      return true;
+    }
+    return false;
+  }
+
+  private finish(winner: Role, reason: WinReason): void {
+    this.phase = 'gameover';
+    this.winner = winner;
+    this.winReason = reason;
+    this.clearTimers();
+    this.meetingReason = null;
+    this.discussionEndsAt = null;
+    this.votingEndsAt = null;
+  }
+
+  completeTask(playerId: string, taskId: string, stationCodeStr: string): void {
+    const expected = stationCode(this.code, '');
+    if (!stationCodeStr.startsWith(`AUL:${this.code}:`)) throw new Error('WRONG_ROOM_CODE');
+    void expected;
+    const task = this.tasks.find((t) => t.id === taskId);
+    if (!task || task.assignedTo !== playerId) throw new Error('NOT_YOUR_TASK');
+    if (task.done) throw new Error('ALREADY_DONE');
+    if (task.lockedUntil && task.lockedUntil > Date.now()) throw new Error('TASK_LOCKED');
+    const stationId = stationCodeStr.split(':')[2];
+    if (stationId !== task.stationId) throw new Error('WRONG_STATION');
+    task.done = true;
+    this.checkWin();
+  }
+
+  private assertImpostor(playerId: string): void {
+    const p = this.players.find((x) => x.id === playerId);
+    if (!p || p.role !== 'impostor') throw new Error('ONLY_IMPOSTOR');
+  }
+
+  sabotage(type: SabotageType, byId: string): void {
+    this.assertImpostor(byId);
+    if (this.phase !== 'playing') throw new Error('NOT_PLAYING');
+    if (type === 'alarm') {
+      this.alarmUntil = Date.now() + ALARM_SECONDS * 1000;
+      this.io.to(this.code).emit('alarm', this.alarmUntil);
+    } else if (type === 'lock') {
+      const open = shuffle(this.remainingTasks());
+      const task = open[0];
+      if (!task) throw new Error('NO_OPEN_TASK');
+      task.lockedUntil = Date.now() + LOCK_SECONDS * 1000;
+    }
+  }
+
+  tagImpostorAction(byId: string, targetId: string): void {
+    this.assertImpostor(byId);
+    if (this.phase !== 'playing') throw new Error('NOT_PLAYING');
+    const target = this.players.find((p) => p.id === targetId);
+    if (!target || target.ghost || target.role === 'impostor') throw new Error('INVALID_TARGET');
+    this.io.to(targetId).emit('tagged:you');
+  }
+
+  confirmTag(playerId: string): void {
+    const p = this.players.find((x) => x.id === playerId);
+    if (!p || p.ghost) throw new Error('NOT_TAGGED');
+    p.ghost = true;
+    if (this.checkWin()) return;
+    const remainingCrewTasks = this.tasks.some((t) => t.assignedTo === playerId && !t.done);
+    if (remainingCrewTasks) {
+      this.meetingReason = 'tag';
+      this.beginDiscussion();
+    }
+  }
+
+  callMeeting(byId: string, reason: MeetingReason): void {
+    const p = this.players.find((x) => x.id === byId);
+    if (!p || p.ghost) throw new Error('GHOST_CANNOT_CALL');
+    if (this.phase !== 'playing') throw new Error('NOT_PLAYING');
+    this.meetingReason = reason;
+    this.beginDiscussion();
+  }
+
+  private beginDiscussion(): void {
+    this.phase = 'meeting';
+    this.votes.clear();
+    this.voteResult = null;
+    this.votingEndsAt = null;
+    this.discussionEndsAt = Date.now() + this.settings.discussionSeconds * 1000;
+    this.timers.push(setTimeout(() => this.beginVoting(), this.settings.discussionSeconds * 1000 + 100));
+  }
+
+  skipDiscussion(byId: string): void {
+    const p = this.players.find((x) => x.id === byId);
+    if (!p || p.ghost || this.phase !== 'meeting') throw new Error('CANNOT_SKIP');
+    this.beginVoting();
+  }
+
+  private beginVoting(): void {
+    if (this.phase !== 'meeting') return;
+    this.phase = 'voting';
+    this.discussionEndsAt = null;
+    this.votes.clear();
+    this.votingEndsAt = Date.now() + this.settings.votingSeconds * 1000;
+    this.timers.push(setTimeout(() => this.resolveVote(), this.settings.votingSeconds * 1000 + 100));
+  }
+
+  castVote(byId: string, targetId: string | null): void {
+    const p = this.players.find((x) => x.id === byId);
+    if (!p || p.ghost) throw new Error('GHOST_CANNOT_VOTE');
+    if (this.phase !== 'voting') throw new Error('NOT_VOTING');
+    if (targetId !== null && !this.players.some((x) => x.id === targetId && !x.ghost)) throw new Error('INVALID_TARGET');
+    if (this.votes.has(byId)) throw new Error('ALREADY_VOTED');
+    this.votes.set(byId, targetId);
+    if (this.votes.size >= this.alivePlayers().length) this.resolveVote();
+  }
+
+  private resolveVote(): void {
+    if (this.phase !== 'voting') return;
+    const tally: VoteTally = [];
+    const counts = new Map<string | null, number>();
+    for (const target of this.votes.values()) counts.set(target, (counts.get(target) ?? 0) + 1);
+    for (const [playerId, count] of counts) tally.push({ playerId, count });
+    tally.sort((a, b) => b.count - a.count);
+
+    let ejected: string | null = null;
+    const top = tally[0];
+    if (top && top.playerId !== null && (tally.length === 1 || top.count > tally[1].count)) {
+      ejected = top.playerId;
+      const p = this.players.find((x) => x.id === ejected);
+      if (p) p.ghost = true;
+    }
+    this.voteResult = { ejected, tally };
+    this.phase = 'playing';
+    this.meetingReason = null;
+    this.votingEndsAt = null;
+    this.sessionEndsAt = this.sessionEndsAt ?? Date.now() + this.settings.sessionSeconds * 1000;
+
+    if (ejected && this.aliveImpostors().length === 0) {
+      this.finish('crew', 'ejected');
+      return;
+    }
+    this.checkWin();
+  }
+
+  updateSettings(byId: string, patch: Partial<GameSettings>): void {
+    if (byId !== this.hostId) throw new Error('ONLY_HOST');
+    if (this.phase !== 'lobby') throw new Error('ONLY_IN_LOBBY');
+    for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof GameSettings)[]) {
+      const value = patch[key];
+      if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+        this.settings[key] = Math.floor(value);
+      }
+    }
+    this.settings.impostorCount = Math.max(1, this.settings.impostorCount);
+  }
+
+  view(forId: string): RoomView {
+    const p = this.players.find((x) => x.id === forId);
+    const isImpostor = p?.role === 'impostor';
+    const now = Date.now();
+    return {
+      code: this.code,
+      phase: this.phase,
+      players: this.players.map((x) => ({
+        ...x,
+        role: this.phase === 'lobby' || this.phase === 'gameover' || isImpostor || x.id === forId ? x.role : null,
+      })),
+      hostId: this.hostId,
+      settings: this.settings,
+      you: {
+        id: forId,
+        role: p?.role ?? null,
+        ghost: p?.ghost ?? false,
+        tasks: this.tasks.filter((t) => t.assignedTo === forId),
+        sabotageAvailable: isImpostor && this.phase === 'playing' ? ['alarm', 'lock'] : [],
+        canVote: !!p && !p.ghost && this.phase === 'voting',
+      },
+      stationLabels: STATIONS.map((s) => s.label),
+      taskProgress: { done: this.tasks.filter((t) => t.done).length, total: this.tasks.length },
+      meeting: this.meetingReason
+        ? {
+            reason: this.meetingReason,
+            discussionEndsAt: this.discussionEndsAt,
+            votingEndsAt: this.votingEndsAt,
+            votedPlayerIds: this.phase === 'voting' ? [...this.votes.keys()] : [],
+          }
+        : null,
+      voteResult: this.voteResult,
+      alarmUntil: this.alarmUntil && this.alarmUntil > now ? this.alarmUntil : null,
+      winner: this.winner,
+      winReason: this.winReason,
+      sessionEndsAt: this.phase === 'playing' ? this.sessionEndsAt : null,
+    };
+  }
+}
+
+export class GameManager {
+  private rooms = new Map<string, Room>();
+
+  constructor(private io: Server) {}
+
+  get(code: string): Room | undefined {
+    return this.rooms.get(code);
+  }
+
+  create(): Room {
+    let code = makeCode();
+    while (this.rooms.has(code)) code = makeCode();
+    const room = new Room(this.io, code);
+    this.rooms.set(code, room);
+    return room;
+  }
+
+  closeIfEmpty(code: string): void {
+    const room = this.rooms.get(code);
+    if (!room) return;
+    const connected = room.players.filter((p) => p.connected);
+    if (connected.length === 0) {
+      room.clearTimers();
+      this.rooms.delete(code);
+      this.io.to(code).emit('room:close');
+    }
+  }
+}
+
+export function broadcast(io: Server, room: Room): void {
+  for (const player of room.players) {
+    if (player.connected) io.to(player.id).emit('room:update', room.view(player.id));
+  }
+}
+
+export function registerGameHandlers(io: Server): void {
+  const manager = new GameManager(io);
+
+  io.on('connection', (socket: Socket) => {
+    let room: Room | null = null;
+
+    const respond = (cb: ((res: unknown) => void) | undefined, fn: () => void) => {
+      try {
+        fn();
+        if (room) broadcast(io, room);
+        cb?.({ ok: true, data: room ? room.view(socket.id) : null });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'UNKNOWN_ERROR';
+        cb?.({ ok: false, error: message });
+      }
+    };
+
+    socket.on('room:create', (cb) =>
+      respond(cb, () => {
+        room = manager.create();
+        socket.join(room.code);
+        const name = `Player ${Math.floor(Math.random() * 90 + 10)}`;
+        room.addPlayer(socket.id, name, true);
+      }),
+    );
+
+    socket.on('room:join', (code, name, cb) =>
+      respond(cb, () => {
+        const target = manager.get(String(code ?? '').toUpperCase());
+        if (!target) throw new Error('ROOM_NOT_FOUND');
+        if (target.phase !== 'lobby') throw new Error('GAME_IN_PROGRESS');
+        const cleanName = String(name ?? '').trim().slice(0, 20) || 'Player';
+        if (target.players.some((p) => p.name.toLowerCase() === cleanName.toLowerCase() && p.connected)) {
+          throw new Error('NAME_TAKEN');
+        }
+        room = target;
+        socket.join(target.code);
+        target.addPlayer(socket.id, cleanName, false);
+      }),
+    );
+
+    socket.on('settings:update', (patch, cb) =>
+      respond(cb, () => {
+        if (!room) throw new Error('NO_ROOM');
+        room.updateSettings(socket.id, patch ?? {});
+      }),
+    );
+
+    socket.on('game:start', (cb) =>
+      respond(cb, () => {
+        if (!room) throw new Error('NO_ROOM');
+        if (socket.id !== room.hostId) throw new Error('ONLY_HOST');
+        if (room.players.length < 3) throw new Error('NEED_3_PLAYERS');
+        room.start();
+      }),
+    );
+
+    socket.on('task:complete', (taskId, stationCodeStr, cb) =>
+      respond(cb, () => {
+        if (!room) throw new Error('NO_ROOM');
+        room.completeTask(socket.id, String(taskId), String(stationCodeStr));
+      }),
+    );
+
+    socket.on('sabotage:trigger', (type, cb) =>
+      respond(cb, () => {
+        if (!room) throw new Error('NO_ROOM');
+        room.sabotage(type === 'lock' ? 'lock' : 'alarm', socket.id);
+      }),
+    );
+
+    socket.on('tag:player', (targetId, cb) =>
+      respond(cb, () => {
+        if (!room) throw new Error('NO_ROOM');
+        room.tagImpostorAction(socket.id, String(targetId));
+      }),
+    );
+
+    socket.on('tag:confirm', (cb) =>
+      respond(cb, () => {
+        if (!room) throw new Error('NO_ROOM');
+        room.confirmTag(socket.id);
+      }),
+    );
+
+    socket.on('meeting:call', (reason, cb) =>
+      respond(cb, () => {
+        if (!room) throw new Error('NO_ROOM');
+        room.callMeeting(socket.id, reason === 'emergency' ? 'emergency' : 'report');
+      }),
+    );
+
+    socket.on('meeting:vote', (targetId, cb) =>
+      respond(cb, () => {
+        if (!room) throw new Error('NO_ROOM');
+        room.castVote(socket.id, targetId === null ? null : String(targetId));
+      }),
+    );
+
+    socket.on('meeting:skipDiscussion', (cb) =>
+      respond(cb, () => {
+        if (!room) throw new Error('NO_ROOM');
+        room.skipDiscussion(socket.id);
+      }),
+    );
+
+    socket.on('disconnect', () => {
+      if (room) {
+        room.removePlayer(socket.id);
+        manager.closeIfEmpty(room.code);
+      }
+    });
+  });
+}
