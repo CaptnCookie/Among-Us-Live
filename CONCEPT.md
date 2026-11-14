@@ -19,7 +19,7 @@ Der Laptop ist **kein Spieler**, sondern Server + Leitstand:
 |---|---|
 | **Crewmate** | Alle Aufgaben erledigen oder alle Impostor rausschmeißen |
 | **Impostor** (1+, einstellbar) | Crew durch Antippen eliminieren (mit Kill-Abklingzeit, Standard 30 s), bis Parität herrscht — oder die Zeit ablaufen lassen |
-| **Jester** *(optional)* | Eigenes Team: gewinnt, wenn er **rausgewählt** wird — täuscht also verdächtiges Verhalten vor |
+| **Jester** *(optional)* | Eigenes Team: gewinnt, wenn er **rausgewählt** wird — täuscht mit Fake-Aufgaben verdächtiges Verhalten vor |
 | **Doctor** *(optional)* | Darf **einmal** pro Spiel einen Spieler schützen (Antippversuch wird blockiert) |
 | **Sheriff** *(optional)* | Darf **einmal** schießen — trifft er einen Unschuldigen, fliegt er selbst raus und die Crew verliert |
 | **Geist** | Getaffte Spieler bleiben im Spiel: erledigen weiter Aufgaben, dürfen aber nicht wählen |
@@ -29,18 +29,22 @@ Der Laptop ist **kein Spieler**, sondern Server + Leitstand:
 1. **Lobby** — Laptop erstellt Raum, alle joinen per Name + Code oder QR-Scan (Raumcode wird beim QR-Scan vorausgefüllt). Einstellungen am Laptop.
 2. **Start** — Rollen und Aufgaben werden automatisch verteilt (Reveal-Animation mit Sound).
 3. **Spielphase** — Crewmate geht physisch zu seiner Station, **scannt den QR-Code** (oder tippt den Code manuell ein). Der Impostor tut so, als hätte er Aufgaben, und nutzt seine Werkzeuge.
-4. **Meetings** — Jeder kann jederzeit „Report" (Leiche gefunden) oder „Notfall" rufen: persönliche Diskussion (Standard 2 Min), dann Abstimmung auf den Handys (Standard 45 s). Mehrheit fliegt raus, bei Gleichstand/Stimmen-Freiheit geht es weiter. Getaffte bestätigen auf dem Handy und werden Geister.
+4. **Meetings** — Jeder kann „Report" (Leiche gefunden) rufen; pro Spieler gibt es **1 Notfall-Meeting**, und nach jedem Meeting gilt eine kurze Abklingzeit. Persönliche Diskussion (Standard 2 Min), dann Abstimmung auf den Handys (Standard 45 s). Mehrheit fliegt raus, bei Gleichstand/Stimmen-Freiheit geht es weiter. Getaffte bestätigen auf dem Handy und werden Geister.
 5. **Spielende** — Sieger-Bildschirm mit Begründung, dann zurück zur Lobby für die nächste Runde (gleiche Spieler, neue Rollen).
 
 ## 🔧 Impostor-Werkzeuge
 
+- **Kill-Abklingzeit** — nach jedem Antippversuch (und bei Spielstart) 30 s Sperre (einstellbar)
+- **Sabotage-Abklingzeit** — 20 s zwischen zwei Sabotagen
 - **Falscher Alarm** — blockiert alle Aufgaben, bis ein Crewmitglied am richtigen Ort (Station wird angezeigt) den QR-Code scannt
 - **Aufgaben sperren** — einzelne Aufgaben für 60 s sperren
+- **Fake-Aufgaben** — der Impostor (und der Jester) bekommt eine Schein-Aufgabenliste und tut normal
 - **Laptop-Hack** 🖥️ — regelmäßig öffnet sich ein **Hack-Fenster (12 s)**: Der Impostor sieht auf seinem Handy einen 4-stelligen Code und kann den Laptop **aus der Ferne hacken**. Gelingt es, sind **alle Aufgaben 30 s blockiert**. Rettung: Am Host-Laptop wird das **Space-Shooter-Minigame** gespielt (8 Asteroiden abschießen, 3 Leben, Maus oder Pfeiltasten) — Sieg = Hack abgewehrt.
 
 ## 🏆 Gewinnbedingungen
 
 - **Crew gewinnt:** alle Aufgaben erledigt · alle Impostor rausgewählt · Sheriff erschießt den Impostor
+- **Geister** (Crew UND Impostor) dürfen nicht mehr töten/wählen; Crew-Geister erledigen weiter echte Aufgaben
 - **Impostor gewinnt:** gleich viele lebende Impostor wie Crew · Session-Timer (Standard 12 Min) läuft ab
 - **Jester gewinnt allein:** er wird rausgewählt
 
@@ -54,4 +58,4 @@ Der Laptop ist **kein Spieler**, sondern Server + Leitstand:
 - Handy und Laptop verbinden sich über das lokale Netzwerk oder Internet; automatischer Rejoin per Session-Token
 - Hintergrundmusik läuft nur auf dem Host-Laptop (Leitstand), die Handys spielen nur Soundeffekte
 - Englisch + Deutsch umschaltbar, Soundeffekte + Hintergrundmusik (Meeting, Alarm, Tag, Aufgabe, Reveal)
-- 24 Unit-Tests + Smoke-Test mit 32 Checks simulieren komplette Spiele
+- 33 Unit-Tests + Smoke-Test mit 36 Checks simulieren komplette Spiele

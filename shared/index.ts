@@ -15,6 +15,7 @@ export type PlayerState = {
   ghost: boolean;
   connected: boolean;
   color: number;
+  disconnectedAt: number | null;
 };
 
 export type Station = {
@@ -29,6 +30,7 @@ export type Task = {
   assignedTo: string | null;
   done: boolean;
   lockedUntil: number | null;
+  fake?: boolean;
 };
 
 export type GamePhase = 'lobby' | 'playing' | 'meeting' | 'voting' | 'gameover';
@@ -84,6 +86,7 @@ export type RoomView = {
     shieldTargetId: string | null;
     hackCode: string | null;
     tagReadyAt: number | null;
+    sabotageReadyAt: number | null;
   };
   stationLabels: string[];
   taskProgress: { done: number; total: number };

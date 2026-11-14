@@ -28,8 +28,9 @@ test('start assigns the configured number of impostors and deals tasks to crew o
   assert.equal(room.players.filter((p) => p.role === 'impostor').length, 2);
   const crew = crewOf(room);
   assert.equal(crew.length, 5);
-  assert.equal(room.tasks.length, 15);
-  assert.ok(room.tasks.every((t) => crew.some((c) => c.id === t.assignedTo)));
+  const real = room.tasks.filter((t) => !t.fake);
+  assert.equal(real.length, 15);
+  assert.ok(real.every((t) => crew.some((c) => c.id === t.assignedTo)));
 });
 
 test('task completion requires a code from this room and the correct station', () => {
@@ -258,7 +259,10 @@ test('jester has no tasks and wins when voted out', () => {
   room.start();
   const jester = room.players.find((p) => p.role === 'jester');
   assert.ok(jester, 'jester should be assigned');
-  assert.ok(!room.tasks.some((t) => t.assignedTo === jester!.id), 'jester gets no tasks');
+  assert.ok(
+    room.tasks.filter((t) => t.assignedTo === jester!.id).every((t) => t.fake),
+    'jester gets only fake tasks',
+  );
 
   room.callMeeting(crewOf(room)[0].id, 'emergency');
   room.skipDiscussion(crewOf(room)[0].id);
@@ -354,6 +358,7 @@ test('alarm sabotage blocks tasks until someone scans the fix station', () => {
 
   room.sabotage('alarm', impostor.id);
   assert.ok(room.alarmFixStation, 'alarm has a fix station');
+  room.sabotageReadyAt = 0;
   assert.throws(() => room.sabotage('alarm', impostor.id), /ALARM_ACTIVE/, 'no double alarm');
   assert.throws(() => room.completeTask(crew.id, task.id, stationCode(task.stationId)), /ALARM_ACTIVE/);
 
@@ -426,4 +431,131 @@ test('the host dashboard can repel a hack via fixHackByHost', () => {
   room.fixHackByHost();
   assert.equal(room.hackUntil, null);
   assert.throws(() => room.fixHackByHost(), /NO_HACK/);
+});
+
+test('impostor and jester get fake tasks that never count toward progress', () => {
+  const room = makeRoom(5, { enabledSpecials: ['jester'], tasksPerCrew: 2 });
+  room.start();
+  const impostor = impostorOf(room);
+  const jester = room.players.find((p) => p.role === 'jester')!;
+  const fakes = room.tasks.filter((t) => t.fake);
+  assert.equal(fakes.length, 4, 'tasksPerCrew fake tasks per faker');
+  assert.ok(fakes.every((t) => [impostor.id, jester.id].includes(t.assignedTo!)));
+
+  const fake = fakes.find((t) => t.assignedTo === impostor.id)!;
+  room.completeTask(impostor.id, fake.id, stationCode(fake.stationId));
+  assert.ok(fake.done, 'fake tasks can be scanned to keep up appearances');
+  assert.equal(room.view(impostor.id).taskProgress.total, 6, 'progress counts only real tasks');
+});
+
+test('a player who was never tagged cannot confirm themselves as ghost', () => {
+  const room = makeRoom(3);
+  room.start();
+  const crew = crewOf(room)[0];
+  assert.throws(() => room.confirmTag(crew.id), /NOT_TAGGED/);
+  assert.ok(!crew.ghost);
+
+  const impostor = impostorOf(room);
+  room.tagImpostorAction(impostor.id, crew.id);
+  room.confirmTag(crew.id);
+  assert.ok(crew.ghost, 'a genuinely tagged player can still confirm');
+});
+
+test('a ghost impostor cannot tag anymore', () => {
+  const room = makeRoom(4);
+  room.start();
+  const impostor = impostorOf(room);
+  const crew = crewOf(room);
+  room.tagReadyAt.set(impostor.id, Date.now() - 1);
+  room.tagImpostorAction(impostor.id, crew[0].id);
+  room.confirmTag(crew[0].id);
+  assert.ok(crew[0].ghost);
+
+  impostor.ghost = true;
+  assert.throws(() => room.tagImpostorAction(impostor.id, crew[1].id), /GHOST_CANNOT_TAG/);
+});
+
+test('the doctor shield is once per game, not per meeting', () => {
+  const room = makeRoom(5, { enabledSpecials: ['doctor'] });
+  room.start();
+  const doctor = room.players.find((p) => p.special === 'doctor')!;
+  const victim = room.players.find((p) => p.role === 'crew' && p.special === null)!;
+
+  room.shield(doctor.id, victim.id);
+  room.callMeeting(victim.id, 'emergency');
+  room.skipDiscussion(victim.id);
+  room.castVote(doctor.id, null);
+  room.castVote(victim.id, null);
+  const others = room.players.filter((p) => !p.ghost && p.id !== doctor.id && p.id !== victim.id);
+  for (const o of others) room.castVote(o.id, null);
+  assert.equal(room.phase, 'playing');
+
+  assert.throws(() => room.shield(doctor.id, others[0].id), /SHIELD_USED/, 'shield is not recharged by meetings');
+});
+
+test('the sheriff cannot shoot the jester', () => {
+  const room = makeRoom(5, { enabledSpecials: ['sheriff', 'jester'] });
+  room.start();
+  const sheriff = room.players.find((p) => p.special === 'sheriff')!;
+  const jester = room.players.find((p) => p.role === 'jester')!;
+  assert.throws(() => room.sheriffShoot(sheriff.id, jester.id), /INVALID_TARGET/);
+  assert.ok(!jester.ghost);
+  assert.equal(room.sheriffShotUsed, false, 'the shot is not wasted on the jester');
+});
+
+test('emergency meetings are limited and meetings have a cooldown', () => {
+  const room = makeRoom(4);
+  room.start();
+  const crew = crewOf(room);
+
+  room.callMeeting(crew[0].id, 'emergency');
+  room.skipDiscussion(crew[0].id);
+  for (const p of room.players) {
+    if (!p.ghost) room.castVote(p.id, null);
+  }
+  assert.equal(room.phase, 'playing');
+
+  assert.throws(() => room.callMeeting(crew[1].id, 'report'), /MEETING_COOLDOWN/, 'cooldown after each meeting');
+
+  room.meetingCooldownUntil = 0;
+  assert.throws(() => room.callMeeting(crew[0].id, 'emergency'), /NO_EMERGENCY_LEFT/, 'one emergency per player');
+  room.callMeeting(crew[1].id, 'report');
+  assert.equal(room.phase, 'meeting', 'reports stay unlimited once the cooldown passed');
+});
+
+test('sabotage has a cooldown', () => {
+  const room = makeRoom(3);
+  room.start();
+  const impostor = impostorOf(room);
+
+  room.sabotage('lock', impostor.id);
+  assert.throws(() => room.sabotage('lock', impostor.id), /SABOTAGE_COOLDOWN/);
+  assert.throws(() => room.sabotage('alarm', impostor.id), /SABOTAGE_COOLDOWN/);
+
+  room.sabotageReadyAt = Date.now() - 1;
+  room.sabotage('alarm', impostor.id);
+  assert.ok(room.alarmFixStation, 'sabotage works again after the cooldown');
+});
+
+test('offline players cannot be tagged and orphan tasks get reassigned', () => {
+  const room = makeRoom(5, { tasksPerCrew: 2 });
+  room.start();
+  const impostor = impostorOf(room);
+  const crew = crewOf(room);
+  const leaver = crew[0];
+  room.tagReadyAt.set(impostor.id, Date.now() - 1);
+
+  room.removePlayer(leaver.id);
+  assert.ok(!leaver.connected);
+  assert.throws(() => room.tagImpostorAction(impostor.id, leaver.id), /INVALID_TARGET/, 'offline players cannot be tagged');
+
+  const openBefore = room.tasks.filter((t) => t.assignedTo === leaver.id && !t.done).length;
+  assert.ok(openBefore > 0);
+  room.reassignOrphanTasks();
+  assert.equal(room.tasks.filter((t) => t.assignedTo === leaver.id && !t.done).length, openBefore, 'too early: nothing reassigned yet');
+
+  leaver.disconnectedAt = Date.now() - 61000;
+  room.reassignOrphanTasks();
+  assert.equal(room.tasks.filter((t) => t.assignedTo === leaver.id && !t.done).length, 0, 'open tasks moved to connected crew');
+  assert.ok(room.tasks.every((t) => !t.fake || t.done || t.assignedTo !== null));
 });

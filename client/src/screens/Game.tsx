@@ -56,6 +56,9 @@ export default function Game({
   const tagCooldownLeft = room.you.tagReadyAt
     ? Math.max(0, Math.ceil((room.you.tagReadyAt - Date.now()) / 1000))
     : 0;
+  const sabotageCooldownLeft = room.you.sabotageReadyAt
+    ? Math.max(0, Math.ceil((room.you.sabotageReadyAt - Date.now()) / 1000))
+    : 0;
 
   useEffect(() => {
     const id = setInterval(() => setTick((x) => x + 1), 1000);
@@ -152,7 +155,7 @@ export default function Game({
 
       {room.you.ghost && <div className="panel center">{t('ghostMode')}</div>}
 
-      {room.you.role === 'crew' && (
+      {room.you.tasks.length > 0 && (
         <>
           <h2>
             {t('yourTasks')} ({doneCount}/{room.you.tasks.length})
@@ -180,13 +183,18 @@ export default function Game({
       {isImpostor && (
         <>
           <h2>{t('sabotage')}</h2>
-          <button className="btn danger" onClick={() => sabotage('alarm')}>
+          {sabotageCooldownLeft > 0 && (
+            <p className="muted">
+              {t('sabotageReadyIn')} <strong>{sabotageCooldownLeft}s</strong>
+            </p>
+          )}
+          <button className="btn danger" disabled={sabotageCooldownLeft > 0} onClick={() => sabotage('alarm')}>
             {t('fakeAlarm')}
           </button>
-          <button className="btn danger" onClick={() => sabotage('lock')}>
+          <button className="btn danger" disabled={sabotageCooldownLeft > 0} onClick={() => sabotage('lock')}>
             {t('lockTask')}
           </button>
-          {room.you.hackCode && (
+          {room.you.hackCode && !room.you.ghost && (
             <div className="panel center">
               <strong>{t('hackRemoteTitle')}</strong>
               <p className="muted">
@@ -209,24 +217,28 @@ export default function Game({
             </div>
           )}
           <h2>{t('tagPlayer')}</h2>
-          <p className="muted">{t('tagHint')}</p>
-          {tagCooldownLeft > 0 && (
-            <p className="muted">
-              {t('tagCooldown')} <strong>{tagCooldownLeft}s</strong>
-            </p>
+          {!room.you.ghost && (
+            <>
+              <p className="muted">{t('tagHint')}</p>
+              {tagCooldownLeft > 0 && (
+                <p className="muted">
+                  {t('tagCooldown')} <strong>{tagCooldownLeft}s</strong>
+                </p>
+              )}
+              {room.players
+                .filter((p) => !p.ghost && p.id !== room.you.id && p.role !== 'impostor')
+                .map((p) => (
+                  <button
+                    key={p.id}
+                    className="btn"
+                    disabled={tagCooldownLeft > 0}
+                    onClick={() => setTagTarget(p.id)}
+                  >
+                    {p.name}
+                  </button>
+                ))}
+            </>
           )}
-          {room.players
-            .filter((p) => !p.ghost && p.id !== room.you.id && p.role !== 'impostor')
-            .map((p) => (
-              <button
-                key={p.id}
-                className="btn"
-                disabled={tagCooldownLeft > 0}
-                onClick={() => setTagTarget(p.id)}
-              >
-                {p.name}
-              </button>
-            ))}
         </>
       )}
 

@@ -22,7 +22,9 @@ import type { Server, Socket } from 'socket.io';
 const LOCK_SECONDS = 60;
 const HACK_SECONDS = 30;
 const HACK_WINDOW_SECONDS = 12;
-const EJECTION_BROADCAST_MS = 5000;
+const SABOTAGE_COOLDOWN_SECONDS = 20;
+const MEETING_COOLDOWN_MS = 10000;
+const TASK_REASSIGN_AFTER_MS = 60000;
 
 function makeCode(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -66,6 +68,10 @@ export class Room {
   hackCode = '';
   nextHackWindowAt: number | null = null;
   tagReadyAt = new Map<string, number>();
+  pendingTags = new Set<string>();
+  emergencyUsed = new Set<string>();
+  meetingCooldownUntil = 0;
+  sabotageReadyAt = 0;
   private timers: NodeJS.Timeout[] = [];
 
   constructor(public io: Server, code: string) {
@@ -76,7 +82,7 @@ export class Room {
     const used = new Set(this.players.map((p) => p.color));
     let color = 0;
     while (used.has(color)) color++;
-    const player: PlayerState = { id, name, isHost, role: null, special: null, ghost: false, connected: true, color };
+    const player: PlayerState = { id, name, isHost, role: null, special: null, ghost: false, connected: true, color, disconnectedAt: null };
     this.players.push(player);
     const token = randomUUID();
     this.tokens.set(token, player);
@@ -95,6 +101,7 @@ export class Room {
     if (!p) return null;
     p.id = newId;
     p.connected = true;
+    p.disconnectedAt = null;
     return p;
   }
 
@@ -104,6 +111,7 @@ export class Room {
     if (p.connected && p.id !== newId) throw new Error('NAME_TAKEN');
     p.id = newId;
     p.connected = true;
+    p.disconnectedAt = null;
   }
 
   removePlayer(id: string): void {
@@ -113,6 +121,7 @@ export class Room {
       this.players = this.players.filter((x) => x.id !== id);
     } else {
       p.connected = false;
+      p.disconnectedAt = Date.now();
     }
   }
 
@@ -169,6 +178,25 @@ export class Room {
       }
     }
 
+    const fakers = this.players.filter((p) => p.role === 'impostor' || p.role === 'jester');
+    let f = 0;
+    for (const player of fakers) {
+      for (let i = 0; i < this.settings.tasksPerCrew; i++) {
+        const template = templates[(t + f) % templates.length];
+        const station = STATIONS[(t + f + Math.floor(Math.random() * STATIONS.length)) % STATIONS.length];
+        this.tasks.push({
+          id: `f${f}`,
+          stationId: station.id,
+          text: template.text,
+          assignedTo: player.id,
+          done: false,
+          lockedUntil: null,
+          fake: true,
+        });
+        f++;
+      }
+    }
+
     this.phase = 'playing';
     this.votes.clear();
     this.voteResult = null;
@@ -183,6 +211,10 @@ export class Room {
     this.hackCode = String(Math.floor(1000 + Math.random() * 9000));
     this.nextHackWindowAt = null;
     this.tagReadyAt.clear();
+    this.pendingTags.clear();
+    this.emergencyUsed.clear();
+    this.meetingCooldownUntil = 0;
+    this.sabotageReadyAt = 0;
     for (const p of this.players) {
       if (p.role === 'impostor') this.tagReadyAt.set(p.id, Date.now() + this.settings.killCooldownSeconds * 1000);
     }
@@ -223,13 +255,31 @@ export class Room {
     );
   }
 
+  reassignOrphanTasks(): void {
+    if (this.phase !== 'playing') return;
+    const now = Date.now();
+    const gone = this.players.filter((p) => !p.connected && p.disconnectedAt && now - p.disconnectedAt >= TASK_REASSIGN_AFTER_MS);
+    if (gone.length === 0) return;
+    const receivers = this.players.filter((p) => p.connected && p.role === 'crew');
+    if (receivers.length === 0) return;
+    let r = 0;
+    for (const g of gone) {
+      for (const task of this.tasks) {
+        if (task.assignedTo === g.id && !task.done && !task.fake) {
+          task.assignedTo = receivers[r % receivers.length].id;
+          r++;
+        }
+      }
+    }
+  }
+
   clearTimers(): void {
     for (const t of this.timers) clearTimeout(t);
     this.timers = [];
   }
 
   private remainingTasks(): Task[] {
-    return this.tasks.filter((t) => !t.done);
+    return this.tasks.filter((t) => !t.done && !t.fake);
   }
 
   private checkSessionExpiry(): boolean {
@@ -294,6 +344,8 @@ export class Room {
   sabotage(type: SabotageType, byId: string): void {
     this.assertImpostor(byId);
     if (this.phase !== 'playing') throw new Error('NOT_PLAYING');
+    if (Date.now() < this.sabotageReadyAt) throw new Error('SABOTAGE_COOLDOWN');
+    this.sabotageReadyAt = Date.now() + SABOTAGE_COOLDOWN_SECONDS * 1000;
     if (type === 'alarm') {
       if (this.alarmFixStation) throw new Error('ALARM_ACTIVE');
       this.alarmFixStation = STATIONS[Math.floor(Math.random() * STATIONS.length)].id;
@@ -307,18 +359,21 @@ export class Room {
   }
 
   tagImpostorAction(byId: string, targetId: string): void {
-    this.assertImpostor(byId);
+    const impostor = this.players.find((x) => x.id === byId);
+    if (!impostor || impostor.role !== 'impostor') throw new Error('ONLY_IMPOSTOR');
+    if (impostor.ghost) throw new Error('GHOST_CANNOT_TAG');
     if (this.phase !== 'playing') throw new Error('NOT_PLAYING');
     const readyAt = this.tagReadyAt.get(byId) ?? 0;
     if (Date.now() < readyAt) throw new Error('TAG_COOLDOWN');
     const target = this.players.find((p) => p.id === targetId);
-    if (!target || target.ghost || target.role === 'impostor') throw new Error('INVALID_TARGET');
+    if (!target || target.ghost || target.role === 'impostor' || !target.connected) throw new Error('INVALID_TARGET');
     this.tagReadyAt.set(byId, Date.now() + this.settings.killCooldownSeconds * 1000);
     if (this.shieldTargetId === targetId) {
       this.shieldTargetId = null;
       this.io.to(byId).emit('tag:blocked');
       return;
     }
+    this.pendingTags.add(targetId);
     this.io.to(targetId).emit('tagged:you');
   }
 
@@ -369,7 +424,7 @@ export class Room {
         isHost: x.isHost,
       })),
       settings: this.settings,
-      taskProgress: { done: this.tasks.filter((t) => t.done).length, total: this.tasks.length },
+      taskProgress: { done: this.tasks.filter((t) => t.done && !t.fake).length, total: this.tasks.filter((t) => !t.fake).length },
       sessionEndsAt: this.sessionEndsAt,
       alarmFixStation: this.alarmFixStation,
       hackWindowUntil: this.hackWindowUntil,
@@ -394,6 +449,10 @@ export class Room {
     this.hackUntil = null;
     this.nextHackWindowAt = null;
     this.tagReadyAt.clear();
+    this.pendingTags.clear();
+    this.emergencyUsed.clear();
+    this.meetingCooldownUntil = 0;
+    this.sabotageReadyAt = 0;
     this.sessionEndsAt = null;
     this.discussionEndsAt = null;
     this.votingEndsAt = null;
@@ -421,7 +480,7 @@ export class Room {
     if (this.phase !== 'playing') throw new Error('NOT_PLAYING');
     if (this.sheriffShotUsed) throw new Error('ALREADY_SHOT');
     const target = this.players.find((p) => p.id === targetId);
-    if (!target || target.ghost || target.id === byId) throw new Error('INVALID_TARGET');
+    if (!target || target.ghost || target.id === byId || target.role === 'jester') throw new Error('INVALID_TARGET');
     this.sheriffShotUsed = true;
     if (target.role === 'impostor') {
       target.ghost = true;
@@ -436,7 +495,8 @@ export class Room {
 
   confirmTag(playerId: string): void {
     const p = this.players.find((x) => x.id === playerId);
-    if (!p || p.ghost) throw new Error('NOT_TAGGED');
+    if (!p || p.ghost || this.phase !== 'playing' || !this.pendingTags.has(playerId)) throw new Error('NOT_TAGGED');
+    this.pendingTags.delete(playerId);
     p.ghost = true;
     if (this.checkWin()) return;
     this.meetingReason = 'tag';
@@ -447,6 +507,11 @@ export class Room {
     const p = this.players.find((x) => x.id === byId);
     if (!p || p.ghost) throw new Error('GHOST_CANNOT_CALL');
     if (this.phase !== 'playing') throw new Error('NOT_PLAYING');
+    if (Date.now() < this.meetingCooldownUntil) throw new Error('MEETING_COOLDOWN');
+    if (reason === 'emergency') {
+      if (this.emergencyUsed.has(byId)) throw new Error('NO_EMERGENCY_LEFT');
+      this.emergencyUsed.add(byId);
+    }
     this.meetingReason = reason;
     this.beginDiscussion();
   }
@@ -457,7 +522,7 @@ export class Room {
     this.voteResult = null;
     this.votingEndsAt = null;
     this.shieldTargetId = null;
-    this.shieldUsed = false;
+    this.pendingTags.clear();
     this.discussionEndsAt = Date.now() + this.settings.discussionSeconds * 1000;
     this.timers.push(setTimeout(() => this.beginVoting(), this.settings.discussionSeconds * 1000 + 100));
   }
@@ -501,15 +566,19 @@ export class Room {
       ejected = top.playerId;
       const p = this.players.find((x) => x.id === ejected);
       if (p) p.ghost = true;
+    }
+    this.voteResult = { ejected, tally };
+    if (ejected) {
+      const p = this.players.find((x) => x.id === ejected);
       if (p?.role === 'jester') {
         this.finish('jester', 'jester_voted');
         return;
       }
     }
-    this.voteResult = { ejected, tally };
     this.phase = 'playing';
     this.meetingReason = null;
     this.votingEndsAt = null;
+    this.meetingCooldownUntil = Date.now() + MEETING_COOLDOWN_MS;
     this.sessionEndsAt = this.sessionEndsAt ?? Date.now() + this.settings.sessionSeconds * 1000;
 
     if (ejected && this.aliveImpostors().length === 0) {
@@ -578,9 +647,10 @@ export class Room {
         shieldTargetId: p?.special === 'doctor' ? this.shieldTargetId : null,
         hackCode: isImpostor ? this.hackCode : null,
         tagReadyAt: isImpostor ? this.tagReadyAt.get(forId) ?? null : null,
+        sabotageReadyAt: isImpostor ? this.sabotageReadyAt || null : null,
       },
       stationLabels: STATIONS.map((s) => s.label),
-      taskProgress: { done: this.tasks.filter((t) => t.done).length, total: this.tasks.length },
+      taskProgress: { done: this.tasks.filter((t) => t.done && !t.fake).length, total: this.tasks.filter((t) => !t.fake).length },
       yourToken: this.tokenFor(forId),
       meeting: this.meetingReason
         ? {
@@ -644,6 +714,7 @@ export class GameManager {
 }
 
 export function broadcast(io: Server, room: Room): void {
+  room.reassignOrphanTasks();
   for (const player of room.players) {
     if (player.connected) io.to(player.id).emit('room:update', room.view(player.id));
   }
@@ -763,6 +834,8 @@ export function registerGameHandlers(io: Server): void {
       }
       try {
         target.assertImpostor(socket.id);
+        const impostor = target.players.find((p) => p.id === socket.id);
+        if (impostor?.ghost) throw new Error('GHOST_CANNOT_HACK');
         target.pressHack(String(code));
         broadcast(io, target);
         cb?.({ ok: true, data: target.hostView() });
@@ -872,6 +945,17 @@ export function registerGameHandlers(io: Server): void {
         room.skipDiscussion(socket.id);
       }),
     );
+
+    socket.on('room:leave', () => {
+      if (room) {
+        socket.leave(room.code);
+        room.removePlayer(socket.id);
+        broadcast(io, room);
+        manager.closeIfEmpty(room.code);
+      }
+      const hostRoom = manager.get(socket.data.hostCode ?? '');
+      if (hostRoom) manager.closeIfEmpty(hostRoom.code);
+    });
 
     socket.on('disconnect', () => {
       if (room) {

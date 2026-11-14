@@ -171,8 +171,11 @@ try {
   check('skip vote returns to playing', afterVote.ok && afterVote.data.phase === 'playing');
 
   const otherCrew = Object.entries(views2).find(([n, v]) => v.you.role === 'crew' && n !== crewEntry2[0]);
-  await emit(impSock2, 'tag:player', otherCrew[1].you.id);
+  await wait(1200);
+  const tagRes = await emit(impSock2, 'tag:player', otherCrew[1].you.id);
+  if (!tagRes.ok) console.log('tag error:', tagRes.error);
   const confirmRes = await emit({ p2, p3, p4 }[otherCrew[0]], 'tag:confirm');
+  if (!confirmRes.ok) console.log('confirm error:', confirmRes.error);
   check('tag -> ghost -> impostor parity win', confirmRes.ok && confirmRes.data.phase === 'gameover' && confirmRes.data.winner === 'impostor');
 
   // --- scenario 3: dashboard reattach via host token + player token resume ---
