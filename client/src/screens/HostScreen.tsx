@@ -33,7 +33,6 @@ function NumberField({ label, value, min, onChange }: { label: string; value: nu
 
 export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; setLang: (l: Lang) => void }) {
   const [view, setView] = useState<HostView | null>(null);
-  const [codeInput, setCodeInput] = useState(() => new URLSearchParams(window.location.search).get('room')?.toUpperCase() ?? '');
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
   const [shooting, setShooting] = useState(false);
@@ -172,17 +171,7 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
           <button className="btn primary" onClick={create}>
             {t('hostCreate')}
           </button>
-          <p className="muted" style={{ margin: '12px 0 4px' }}>— {t('hostReattach')} —</p>
-          <input
-            className="input"
-            value={codeInput}
-            maxLength={4}
-            style={{ textTransform: 'uppercase', fontSize: '1.8rem', letterSpacing: '0.3em', textAlign: 'center' }}
-            onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
-          />
-          <button className="btn ghostbtn" onClick={() => attach(codeInput.trim().toUpperCase(), null, false)}>
-            {t('hostAttach')}
-          </button>
+          <p className="muted" style={{ marginTop: 12 }}>{t('hostSaved')}</p>
           {error && <p className="muted">{error}</p>}
         </div>
       </div>

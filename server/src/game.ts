@@ -79,6 +79,7 @@ export class Room {
   corpses: { playerId: string; stationId: string | null }[] = [];
   vitalsUsed = 0;
   onEmpty: (() => void) | null = null;
+  emptySince: number | null = null;
   private timers: NodeJS.Timeout[] = [];
   private sweeper: NodeJS.Timeout;
   private closeSignaled = false;
@@ -183,11 +184,17 @@ export class Room {
       }
     }
     if (changed) broadcast(this.io, this);
-    const allGone =
-      this.players.length === 0 ||
-      (this.phase !== 'lobby' &&
+    let allGone = false;
+    if (this.players.length === 0) {
+      if (this.emptySince === null) this.emptySince = now;
+      allGone = now - this.emptySince >= GAME_CLOSE_MS;
+    } else {
+      this.emptySince = null;
+      allGone =
+        this.phase !== 'lobby' &&
         this.players.every((p) => !p.connected) &&
-        now - Math.max(...this.players.map((p) => p.disconnectedAt ?? now)) >= GAME_CLOSE_MS);
+        now - Math.max(...this.players.map((p) => p.disconnectedAt ?? now)) >= GAME_CLOSE_MS;
+    }
     if (allGone && !this.closeSignaled) {
       this.closeSignaled = true;
       this.onEmpty?.();
@@ -1187,7 +1194,6 @@ export function registerGameHandlers(io: Server): void {
         socket.leave(room.code);
         room.removePlayer(socket.id);
         broadcast(io, room);
-        manager.closeIfEmpty(room.code);
       }
     });
 

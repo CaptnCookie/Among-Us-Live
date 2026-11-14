@@ -877,6 +877,30 @@ test('lock sabotage skips already locked tasks', () => {
   assert.equal(locked.length, 2, 'second lock must hit a different, unlocked task');
 });
 
+test('a freshly created empty room survives sweeps until the close grace period', () => {
+  const room = new Room(io, 'GRACE');
+  let empties = 0;
+  room.onEmpty = () => empties++;
+  room.sweep();
+  assert.equal(empties, 0, 'an empty room is not closed immediately');
+  room.emptySince = Date.now() - GAME_CLOSE_MS - 1;
+  room.sweep();
+  assert.equal(empties, 1, 'an empty room closes after the grace period');
+  room.close();
+});
+
+test('a joined player resets the empty-room grace timer', () => {
+  const room = new Room(io, 'GRACE2');
+  let empties = 0;
+  room.onEmpty = () => empties++;
+  room.sweep();
+  room.emptySince = Date.now() - GAME_CLOSE_MS - 1;
+  room.addPlayer('p0', 'P0', false);
+  room.sweep();
+  assert.equal(empties, 0, 'a player joining keeps the room alive');
+  room.close();
+});
+
 test('room signals empty once every player has been gone too long', () => {
   const room = makeRoom(3);
   let empties = 0;

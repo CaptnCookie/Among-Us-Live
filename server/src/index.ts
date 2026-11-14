@@ -31,7 +31,11 @@ app.get('*', (_req, res) => {
 });
 
 const httpServer = createServer(app);
-const io = new Server(httpServer, { cors: { origin: true } });
+const io = new Server(httpServer, {
+  cors: { origin: true },
+  pingInterval: 25000,
+  pingTimeout: 60000,
+});
 
 registerGameHandlers(io);
 
