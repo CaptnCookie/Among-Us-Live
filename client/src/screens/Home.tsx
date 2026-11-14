@@ -19,7 +19,7 @@ export default function Home({
   disconnected: boolean;
 }) {
   const [name, setName] = useState(localStorage.getItem('aul-name') ?? '');
-  const [code, setCode] = useState('');
+  const [code, setCode] = useState(() => new URLSearchParams(window.location.search).get('room')?.toUpperCase() ?? '');
 
   const saveName = () => localStorage.setItem('aul-name', name.trim());
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Lang, RoomView, Task } from '@aul/shared';
 import { stationCode } from '@aul/shared';
 import { socket } from '../socket';
+import { sound } from '../sound';
 import Crewmate from '../components/Crewmate';
 import { QRScanner } from '../components/QRScanner';
 import type { Notify } from '../App';
@@ -51,7 +52,10 @@ export default function Game({
   const [shootTarget, setShootTarget] = useState<string | null>(null);
 
   useEffect(() => {
-    const onTagged = () => setTagged(true);
+    const onTagged = () => {
+      setTagged(true);
+      sound.play('tagged');
+    };
     const onBlocked = () => notify(t('tagBlocked'));
     socket.on('tagged:you', onTagged);
     socket.on('tag:blocked', onBlocked);
@@ -65,6 +69,7 @@ export default function Game({
     socket.emit('task:complete', task.id, code, (res: { ok: boolean; error?: string }) => {
       if (res.ok) {
         notify(t('allDone'));
+        sound.play('task');
         setScanningTask(null);
       } else {
         const key = `err_${res.error ?? ''}`;

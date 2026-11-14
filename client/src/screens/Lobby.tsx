@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Lang, OptionalRole, RoomView } from '@aul/shared';
 import { OPTIONAL_ROLES } from '@aul/shared';
+import QRCode from 'qrcode';
 import { socket } from '../socket';
 import Crewmate from '../components/Crewmate';
 import type { Notify } from '../App';
@@ -25,8 +26,36 @@ export default function Lobby({
   const isHost = room.you.id === room.hostId;
   const canStart = room.players.length >= 3;
   const [settings, setSettings] = useState(room.settings);
+  const [joinQr, setJoinQr] = useState<string | null>(null);
+  const [newTask, setNewTask] = useState('');
 
   useEffect(() => setSettings(room.settings), [room.settings]);
+
+  useEffect(() => {
+    const url = `${window.location.origin}/?room=${room.code}`;
+    QRCode.toDataURL(url, { width: 160, margin: 1 })
+      .then(setJoinQr)
+      .catch(() => setJoinQr(null));
+  }, [room.code]);
+
+  const addTask = () => {
+    const text = newTask.trim();
+    if (!text) return;
+    const next = [...settings.customTasks, text].slice(0, 20);
+    setSettings({ ...settings, customTasks: next });
+    setNewTask('');
+    socket.emit('settings:update', { customTasks: next }, (res: { ok: boolean }) => {
+      if (!res.ok) notify(t('err_ONLY_HOST'));
+    });
+  };
+
+  const removeTask = (index: number) => {
+    const next = settings.customTasks.filter((_, i) => i !== index);
+    setSettings({ ...settings, customTasks: next });
+    socket.emit('settings:update', { customTasks: next }, (res: { ok: boolean }) => {
+      if (!res.ok) notify(t('err_ONLY_HOST'));
+    });
+  };
 
   const patch = (key: keyof RoomView['settings'], value: number | OptionalRole[]) => {
     const next = { ...settings, [key]: value };
@@ -58,6 +87,12 @@ export default function Lobby({
       <div className="panel center">
         <p className="muted">{t('shareCode')}</p>
         <div className="code-big">{room.code}</div>
+        {joinQr && (
+          <div className="join-qr">
+            <img src={joinQr} alt={t('scanToJoin')} width={160} height={160} />
+            <p className="muted">{t('scanToJoin')}</p>
+          </div>
+        )}
         {isHost && (
           <a className="btn info" href={`/qr-sheet?code=${room.code}`} target="_blank" rel="noreferrer">
             {t('qrSheet')}
@@ -107,6 +142,32 @@ export default function Lobby({
                 </button>
               </div>
             ))}
+            <h2>{t('customTasks')}</h2>
+            <p className="muted">{t('customTasksHint')}</p>
+            <ul className="custom-task-list">
+              {settings.customTasks.map((task, i) => (
+                <li key={`${i}-${task}`}>
+                  <span>{task}</span>
+                  <div className="spacer" />
+                  <button className="btn ghostbtn" style={{ width: 'auto', padding: '4px 10px', margin: 0 }} onClick={() => removeTask(i)}>
+                    ✕
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <div className="row" style={{ marginTop: 8 }}>
+              <input
+                className="input"
+                value={newTask}
+                maxLength={80}
+                placeholder={t('taskPlaceholder')}
+                onChange={(e) => setNewTask(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && addTask()}
+              />
+              <button className="btn info" style={{ width: 'auto', padding: '8px 16px', margin: 0 }} onClick={addTask}>
+                {t('add')}
+              </button>
+            </div>
           </div>
           <button className="btn primary" disabled={!canStart} onClick={start}>
             {t('startGame')}

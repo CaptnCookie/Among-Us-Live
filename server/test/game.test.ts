@@ -309,3 +309,18 @@ test('sheriff shooting an innocent becomes a ghost and triggers a tag meeting', 
   assert.equal(room.meetingReason, 'tag');
   assert.throws(() => room.sheriffShoot(sheriff.id, impostorOf(room).id), /NOT_SHERIFF/);
 });
+
+test('custom tasks are validated and mixed into the dealt tasks', () => {
+  const room = makeRoom(4, { tasksPerCrew: 2 });
+  room.updateSettings('p0', { customTasks: ['  Water the plants  ', '', 'x'.repeat(100), '   '] });
+  assert.deepEqual(room.settings.customTasks, ['Water the plants', 'x'.repeat(80)]);
+
+  room.updateSettings('p0', { customTasks: Array.from({ length: 30 }, (_, i) => `task-${i}`) });
+  assert.equal(room.settings.customTasks.length, 20);
+
+  room.start();
+  const texts = room.tasks.map((t) => t.text.en);
+  assert.ok(texts.some((x) => x.startsWith('task-')), 'custom tasks should be dealt to players');
+  assert.ok(texts.some((x) => !x.startsWith('task-')), 'pack tasks are still in the pool');
+  assert.throws(() => room.updateSettings('p1', { customTasks: ['nope'] }), /ONLY_HOST/);
+});

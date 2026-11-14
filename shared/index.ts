@@ -48,6 +48,7 @@ export type GameSettings = {
   discussionSeconds: number;
   votingSeconds: number;
   enabledSpecials: OptionalRole[];
+  customTasks: string[];
 };
 
 export type RoomView = {
@@ -120,6 +121,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   discussionSeconds: 120,
   votingSeconds: 45,
   enabledSpecials: [],
+  customTasks: [],
 };
 
 export const STATIONS: Station[] = 'ABCDEFGH'.split('').map((label) => ({ id: label, label }));

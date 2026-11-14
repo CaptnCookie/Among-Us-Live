@@ -3,6 +3,7 @@ import type { RoomView } from '@aul/shared';
 import type { Lang } from '@aul/shared';
 import { socket } from './socket';
 import { makeT } from './i18n';
+import { sound } from './sound';
 import Starfield from './components/Starfield';
 import RoleReveal from './components/RoleReveal';
 import Ejection from './components/Ejection';
@@ -59,6 +60,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const onAlarm = () => sound.play('alarm');
     const onUpdate = (view: RoomView) => {
       if (view.yourToken) {
         const current = loadSession();
@@ -68,10 +70,23 @@ export default function App() {
       }
       if (prevPhase.current === 'lobby' && view.phase === 'playing') {
         setShowReveal(true);
+        sound.play('reveal');
+      }
+      if (view.phase === 'playing') sound.startMusic();
+      else sound.stopMusic();
+      if (view.phase === 'gameover' && prevPhase.current !== 'gameover') {
+        const you = view.players.find((p) => p.id === view.you.id);
+        const role = you?.role;
+        const won =
+          view.winner === 'jester' ? role === 'jester' : view.winner === 'crew' ? role === 'crew' : role === 'impostor';
+        sound.play(won ? 'victory' : 'defeat');
       }
       if (view.voteResult?.ejected && view.voteResult.ejected !== prevVoteResult.current) {
         const ejected = view.players.find((p) => p.id === view.voteResult?.ejected);
-        if (ejected) setEjection({ name: ejected.name, color: ejected.color });
+        if (ejected) {
+          setEjection({ name: ejected.name, color: ejected.color });
+          sound.play('ejection');
+        }
       }
       prevVoteResult.current = view.voteResult?.ejected ?? null;
       const inMeeting = view.phase === 'meeting';
@@ -83,6 +98,7 @@ export default function App() {
               ? t('meetingEmergency')
               : t('meetingTag'),
         );
+        sound.play('meeting');
       }
       prevMeeting.current = inMeeting;
       prevPhase.current = view.phase;
@@ -95,11 +111,13 @@ export default function App() {
     const onDisconnect = () => setDisconnected(true);
     const onConnect = () => setDisconnected(false);
     socket.on('room:update', onUpdate);
+    socket.on('alarm', onAlarm);
     socket.on('room:close', onClose);
     socket.on('disconnect', onDisconnect);
     socket.on('connect', onConnect);
     return () => {
       socket.off('room:update', onUpdate);
+      socket.off('alarm', onAlarm);
       socket.off('room:close', onClose);
       socket.off('disconnect', onDisconnect);
       socket.off('connect', onConnect);
@@ -113,6 +131,7 @@ export default function App() {
   }, [flash]);
 
   const notify = useCallback<Notify>((message) => setFlash(message), []);
+  const [muted, setMuted] = useState(sound.muted);
 
   if (window.location.pathname === '/qr-sheet') {
     return <QrSheet lang={lang} setLang={setLang} />;
@@ -130,6 +149,16 @@ export default function App() {
   return (
     <>
       <Starfield />
+      <button
+        className="btn ghostbtn mute-btn"
+        title={t('mute')}
+        onClick={() => {
+          sound.toggleMute();
+          setMuted(sound.muted);
+        }}
+      >
+        {muted ? '\u{1F507}' : '\u{1F50A}'}
+      </button>
       <div className={`app ${alarmActive ? 'shake' : ''}`}>
         {room?.phase === 'playing' && (
           <div className="taskbar">

@@ -111,6 +111,16 @@ export const STRINGS: Dict = {
   err_INVALID_TARGET: { en: 'Invalid target.', de: 'Ungültiges Ziel.' },
   err_NO_OPEN_TASK: { en: 'No open tasks to lock.', de: 'Keine offenen Aufgaben zum Sperren.' },
   err_default: { en: 'Something went wrong.', de: 'Etwas ist schiefgelaufen.' },
+  mute: { en: 'Sound on/off', de: 'Ton an/aus' },
+  scanToJoin: { en: 'Scan to join', de: 'Zum Beitreten scannen' },
+  customTasks: { en: 'Custom tasks', de: 'Eigene Aufgaben' },
+  customTasksHint: {
+    en: 'Your tasks are mixed into the normal task pool (max. 20).',
+    de: 'Deine Aufgaben werden in den normalen Aufgabenpool gemischt (max. 20).',
+  },
+  taskPlaceholder: { en: 'New task...', de: 'Neue Aufgabe...' },
+  add: { en: 'Add', de: 'Hinzufügen' },
+  remove: { en: 'Remove', de: 'Entfernen' },
 };
 
 export function makeT(lang: Lang) {

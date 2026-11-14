@@ -1,0 +1,62 @@
+export type SoundName =
+  | 'alarm'
+  | 'tagged'
+  | 'meeting'
+  | 'ejection'
+  | 'victory'
+  | 'defeat'
+  | 'task'
+  | 'reveal'
+  | 'click';
+
+const MUSIC_FILE = '/sounds/music.mp3';
+
+const missing = new Set<string>();
+let muted = localStorage.getItem('aul-mute') === '1';
+let music: HTMLAudioElement | null = null;
+
+function audioFor(name: SoundName): HTMLAudioElement | null {
+  if (missing.has(name)) return null;
+  const el = new Audio(`/sounds/${name}.mp3`);
+  el.addEventListener('error', () => missing.add(name));
+  return el;
+}
+
+export const sound = {
+  get muted(): boolean {
+    return muted;
+  },
+  toggleMute(): boolean {
+    muted = !muted;
+    localStorage.setItem('aul-mute', muted ? '1' : '0');
+    if (muted) sound.stopMusic();
+    else sound.startMusic();
+    return muted;
+  },
+  play(name: SoundName): void {
+    if (muted || missing.has(name)) return;
+    const el = audioFor(name);
+    if (!el) return;
+    el.volume = 0.8;
+    el.play().catch(() => missing.add(name));
+  },
+  startMusic(): void {
+    if (muted) return;
+    if (!music) {
+      music = new Audio(MUSIC_FILE);
+      music.loop = true;
+      music.volume = 0.25;
+      music.addEventListener('error', () => {
+        music = null;
+      });
+    }
+    if (!music) return;
+    music.play().catch(() => {});
+  },
+  stopMusic(): void {
+    if (music) {
+      music.pause();
+      music.currentTime = 0;
+    }
+  },
+};

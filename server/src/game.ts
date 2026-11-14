@@ -147,7 +147,8 @@ export class Room {
     }
 
     const crew = this.players.filter((p) => p.role === 'crew');
-    const templates = shuffle(TASK_PACK);
+    const custom = this.settings.customTasks.map((text) => ({ text: { en: text, de: text } }));
+    const templates = shuffle([...TASK_PACK, ...custom]);
     this.tasks = [];
     let t = 0;
     for (const player of crew) {
@@ -401,6 +402,12 @@ export class Room {
     if (Array.isArray(patch.enabledSpecials)) {
       const valid: readonly string[] = ['jester', 'doctor', 'sheriff'];
       this.settings.enabledSpecials = patch.enabledSpecials.filter((x) => valid.includes(x));
+    }
+    if (Array.isArray(patch.customTasks)) {
+      this.settings.customTasks = patch.customTasks
+        .map((x) => String(x).trim().slice(0, 80))
+        .filter(Boolean)
+        .slice(0, 20);
     }
     this.settings.impostorCount = Math.max(1, this.settings.impostorCount);
   }

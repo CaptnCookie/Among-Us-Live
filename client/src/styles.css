@@ -371,3 +371,42 @@ h2 { font-size: 1.05rem; margin: 18px 0 8px; color: var(--accent-2); }
   0%, 49% { opacity: 1; }
   50%, 100% { opacity: 0; }
 }
+
+.mute-btn {
+  position: fixed;
+  top: 10px;
+  right: 10px;
+  z-index: 40;
+  width: auto;
+  padding: 6px 12px;
+  margin: 0;
+  font-size: 18px;
+}
+
+.join-qr {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.join-qr img {
+  border-radius: 10px;
+  background: #fff;
+  padding: 6px;
+}
+
+.custom-task-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+}
+
+.custom-task-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
