@@ -130,6 +130,14 @@ export default function App() {
     return () => clearTimeout(id);
   }, [flash]);
 
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      if ((e.target as HTMLElement).closest('button')) sound.play('click');
+    };
+    document.addEventListener('click', onClick);
+    return () => document.removeEventListener('click', onClick);
+  }, []);
+
   const notify = useCallback<Notify>((message) => setFlash(message), []);
   const [muted, setMuted] = useState(sound.muted);
 
