@@ -68,7 +68,7 @@ export class Room {
   hackCode = '';
   nextHackWindowAt: number | null = null;
   tagReadyAt = new Map<string, number>();
-  pendingTags = new Set<string>();
+  pendingTags = new Map<string, string>();
   emergencyUsed = new Set<string>();
   meetingCooldownUntil = 0;
   sabotageReadyAt = 0;
@@ -373,7 +373,7 @@ export class Room {
       this.io.to(byId).emit('tag:blocked');
       return;
     }
-    this.pendingTags.add(targetId);
+    this.pendingTags.set(targetId, byId);
     this.io.to(targetId).emit('tagged:you');
   }
 
@@ -501,6 +501,14 @@ export class Room {
     if (this.checkWin()) return;
     this.meetingReason = 'tag';
     this.beginDiscussion();
+  }
+
+  denyTag(playerId: string): void {
+    const p = this.players.find((x) => x.id === playerId);
+    if (!p || p.ghost || this.phase !== 'playing' || !this.pendingTags.has(playerId)) throw new Error('NOT_TAGGED');
+    const byId = this.pendingTags.get(playerId)!;
+    this.pendingTags.delete(playerId);
+    this.io.to(byId).emit('tag:denied');
   }
 
   callMeeting(byId: string, reason: MeetingReason): void {
@@ -908,6 +916,13 @@ export function registerGameHandlers(io: Server): void {
       respond(cb, () => {
         if (!room) throw new Error('NO_ROOM');
         room.confirmTag(socket.id);
+      }),
+    );
+
+    socket.on('tag:deny', (cb) =>
+      respond(cb, () => {
+        if (!room) throw new Error('NO_ROOM');
+        room.denyTag(socket.id);
       }),
     );
 

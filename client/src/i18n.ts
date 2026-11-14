@@ -47,6 +47,8 @@ export const STRINGS: Dict = {
   taggedTitle: { en: 'You have been tagged!', de: 'Du wurdest abgeschossen!' },
   taggedBody: { en: 'Confirm to become a ghost. Ghosts keep doing tasks but cannot vote.', de: 'Bestätige, um ein Geist zu werden. Geister machen weiter Aufgaben, dürfen aber nicht wählen.' },
   becomeGhost: { en: 'Become ghost', de: 'Geist werden' },
+  denyTag: { en: 'Not tagged!', de: 'Nicht getaggt!' },
+  tagDenied: { en: 'The player declined the tag.', de: 'Der Spieler hat abgelehnt.' },
   ghostMode: { en: 'GHOST — keep doing tasks, no voting', de: 'GEIST — Aufgaben weiter machen, keine Stimmabgabe' },
   report: { en: 'Report', de: 'Melden' },
   emergency: { en: 'Emergency meeting', de: 'Notfallmeeting' },

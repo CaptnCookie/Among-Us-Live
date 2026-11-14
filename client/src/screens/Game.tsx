@@ -71,11 +71,14 @@ export default function Game({
       sound.play('tagged');
     };
     const onBlocked = () => notify(t('tagBlocked'));
+    const onDenied = () => notify(t('tagDenied'));
     socket.on('tagged:you', onTagged);
     socket.on('tag:blocked', onBlocked);
+    socket.on('tag:denied', onDenied);
     return () => {
       socket.off('tagged:you', onTagged);
       socket.off('tag:blocked', onBlocked);
+      socket.off('tag:denied', onDenied);
     };
   }, [notify, t]);
 
@@ -129,6 +132,10 @@ export default function Game({
 
   const confirmTag = () => {
     socket.emit('tag:confirm', () => setTagged(false));
+  };
+
+  const denyTag = () => {
+    socket.emit('tag:deny', () => setTagged(false));
   };
 
   const openTasks = room.you.tasks.filter((task) => !task.done);
@@ -392,6 +399,9 @@ export default function Game({
           <p className="muted">{t('taggedBody')}</p>
           <button className="btn primary" onClick={confirmTag}>
             {t('becomeGhost')}
+          </button>
+          <button className="btn ghostbtn" onClick={denyTag}>
+            {t('denyTag')}
           </button>
         </div>
       )}

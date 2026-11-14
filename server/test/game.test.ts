@@ -461,6 +461,22 @@ test('a player who was never tagged cannot confirm themselves as ghost', () => {
   assert.ok(crew.ghost, 'a genuinely tagged player can still confirm');
 });
 
+test('a tagged player can deny the kill; the impostor cooldown stays used', () => {
+  const room = makeRoom(3, { killCooldownSeconds: 30 });
+  room.start();
+  const impostor = impostorOf(room);
+  const crew = crewOf(room)[0];
+  room.tagReadyAt.set(impostor.id, Date.now() - 1);
+  room.tagImpostorAction(impostor.id, crew.id);
+  room.denyTag(crew.id);
+  assert.ok(!crew.ghost, 'a denied tag does not kill');
+  assert.ok(!room.pendingTags.has(crew.id), 'the pending tag is cleared');
+  assert.ok(Date.now() < (room.tagReadyAt.get(impostor.id) ?? 0), 'the impostor cooldown stays consumed');
+  assert.equal(room.phase, 'playing', 'no meeting starts after a deny');
+  assert.throws(() => room.denyTag(crew.id), /NOT_TAGGED/, 'denying twice fails');
+  assert.throws(() => room.confirmTag(crew.id), /NOT_TAGGED/, 'confirming after a deny fails');
+});
+
 test('a ghost impostor cannot tag anymore', () => {
   const room = makeRoom(4);
   room.start();

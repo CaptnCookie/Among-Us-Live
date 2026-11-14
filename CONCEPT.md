@@ -29,7 +29,7 @@ Der Laptop ist **kein Spieler**, sondern Server + Leitstand:
 1. **Lobby** — Laptop erstellt Raum, alle joinen per Name + Code oder QR-Scan (Raumcode wird beim QR-Scan vorausgefüllt). Einstellungen am Laptop.
 2. **Start** — Rollen und Aufgaben werden automatisch verteilt (Reveal-Animation mit Sound).
 3. **Spielphase** — Crewmate geht physisch zu seiner Station, **scannt den QR-Code** (oder tippt den Code manuell ein). Der Impostor tut so, als hätte er Aufgaben, und nutzt seine Werkzeuge.
-4. **Meetings** — Jeder kann „Report" (Leiche gefunden) rufen; pro Spieler gibt es **1 Notfall-Meeting**, und nach jedem Meeting gilt eine kurze Abklingzeit. Persönliche Diskussion (Standard 2 Min), dann Abstimmung auf den Handys (Standard 45 s). Mehrheit fliegt raus, bei Gleichstand/Stimmen-Freiheit geht es weiter. Getaffte bestätigen auf dem Handy und werden Geister.
+4. **Meetings** — Jeder kann „Report" (Leiche gefunden) rufen; pro Spieler gibt es **1 Notfall-Meeting**, und nach jedem Meeting gilt eine kurze Abklingzeit. Persönliche Diskussion (Standard 2 Min), dann Abstimmung auf den Handys (Standard 45 s). Mehrheit fliegt raus, bei Gleichstand/Stimmen-Freiheit geht es weiter. Getaffte bestätigen auf dem Handy und werden Geister – oder lehnen mit „Nicht getaggt!“ ab; dann wird der Kill annulliert, der Kill-Cooldown des Impostors bleibt aber verbraucht.
 5. **Spielende** — Sieger-Bildschirm mit Begründung, dann zurück zur Lobby für die nächste Runde (gleiche Spieler, neue Rollen).
 
 ## 🔧 Impostor-Werkzeuge
