@@ -886,6 +886,22 @@ test('lock sabotage skips already locked tasks', () => {
   assert.equal(locked.length, 2, 'second lock must hit a different, unlocked task');
 });
 
+test('finishing the game clears an active alarm', () => {
+  const room = makeRoom(4);
+  room.start();
+  const impostor = impostorOf(room);
+  room.sabotage('alarm', impostor.id);
+  assert.ok(room.alarmFixStation);
+  const victim = room.players.find((p) => p.role === 'crew')!;
+  room.tagImpostorAction(impostor.id, victim.id);
+  room.confirmTag(victim.id);
+  const voter = room.players.find((p) => !p.ghost && p.id !== impostor.id)!;
+  room.skipDiscussion(voter.id);
+  for (const p of room.players.filter((x) => !x.ghost)) room.castVote(p.id, impostor.id);
+  assert.equal(room.phase, 'gameover');
+  assert.equal(room.alarmFixStation, null, 'no alarm state leaks into the gameover screen');
+});
+
 test('host view reveals ghosts only after a meeting resolves', () => {
   const room = makeRoom(4);
   room.start();

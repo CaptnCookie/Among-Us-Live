@@ -269,7 +269,9 @@ export default function Game({
               <p className="muted">
                 {t('hackCodeHint')} <strong style={{ fontSize: '1.4rem', letterSpacing: '0.2em' }}>{room.you.hackCode}</strong>
               </p>
-              {hacked ? null : hackWindowOpen ? (
+              {hacked ? (
+                <p className="muted">{t('hackedBlocks')}</p>
+              ) : hackWindowOpen ? (
                 <>
                   <p className="muted">{t('hackRemoteHint')}</p>
                   <button className="btn danger" style={{ fontSize: '1.2rem' }} onClick={remoteHack}>
@@ -469,7 +471,7 @@ export default function Game({
         </div>
       )}
 
-      {hacked && (
+      {hacked && !isImpostor && (
         <div className="overlay-center">
           <div className="panel center hacked-banner">
             <h2>{t('hackedTitle')}</h2>

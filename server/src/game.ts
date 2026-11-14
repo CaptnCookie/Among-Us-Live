@@ -474,6 +474,9 @@ export class Room {
     this.meetingReason = null;
     this.discussionEndsAt = null;
     this.votingEndsAt = null;
+    this.alarmFixStation = null;
+    this.hackWindowUntil = null;
+    this.hackUntil = null;
   }
 
   private parseStation(value: string): string {
