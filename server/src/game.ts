@@ -1,5 +1,6 @@
 import {
   DEFAULT_SETTINGS,
+  QR_PREFIX,
   STATIONS,
   stationCode,
   type GamePhase,
@@ -17,7 +18,6 @@ import { TASK_PACK } from '@aul/shared/tasks';
 import { randomUUID } from 'node:crypto';
 import type { Server, Socket } from 'socket.io';
 
-const ALARM_SECONDS = 10;
 const LOCK_SECONDS = 60;
 const EJECTION_BROADCAST_MS = 5000;
 
@@ -49,7 +49,7 @@ export class Room {
   discussionEndsAt: number | null = null;
   votingEndsAt: number | null = null;
   voteResult: RoomView['voteResult'] = null;
-  alarmUntil: number | null = null;
+  alarmFixStation: string | null = null;
   winner: Role | null = null;
   winReason: WinReason | null = null;
   sessionEndsAt: number | null = null;
@@ -172,7 +172,7 @@ export class Room {
     this.voteResult = null;
     this.winner = null;
     this.winReason = null;
-    this.alarmUntil = null;
+    this.alarmFixStation = null;
     this.shieldTargetId = null;
     this.shieldUsed = false;
     this.sheriffShotUsed = false;
@@ -229,13 +229,23 @@ export class Room {
     this.votingEndsAt = null;
   }
 
+  private parseStation(value: string): string {
+    const parts = value.split(':');
+    if (parts.length === 2 && parts[0] === QR_PREFIX) return parts[1];
+    if (parts.length === 3 && parts[0] === QR_PREFIX) {
+      if (parts[1] !== this.code) throw new Error('WRONG_ROOM_CODE');
+      return parts[2];
+    }
+    throw new Error('WRONG_ROOM_CODE');
+  }
+
   completeTask(playerId: string, taskId: string, stationCodeStr: string): void {
-    if (!stationCodeStr.startsWith(`AUL:${this.code}:`)) throw new Error('WRONG_ROOM_CODE');
+    if (this.alarmFixStation) throw new Error('ALARM_ACTIVE');
     const task = this.tasks.find((t) => t.id === taskId);
     if (!task || task.assignedTo !== playerId) throw new Error('NOT_YOUR_TASK');
     if (task.done) throw new Error('ALREADY_DONE');
     if (task.lockedUntil && task.lockedUntil > Date.now()) throw new Error('TASK_LOCKED');
-    const stationId = stationCodeStr.split(':')[2];
+    const stationId = this.parseStation(stationCodeStr);
     if (stationId !== task.stationId) throw new Error('WRONG_STATION');
     task.done = true;
     this.checkWin();
@@ -250,8 +260,9 @@ export class Room {
     this.assertImpostor(byId);
     if (this.phase !== 'playing') throw new Error('NOT_PLAYING');
     if (type === 'alarm') {
-      this.alarmUntil = Date.now() + ALARM_SECONDS * 1000;
-      this.io.to(this.code).emit('alarm', this.alarmUntil);
+      if (this.alarmFixStation) throw new Error('ALARM_ACTIVE');
+      this.alarmFixStation = STATIONS[Math.floor(Math.random() * STATIONS.length)].id;
+      this.io.to(this.code).emit('alarm', this.alarmFixStation);
     } else if (type === 'lock') {
       const open = shuffle(this.remainingTasks());
       const task = open[0];
@@ -271,6 +282,38 @@ export class Room {
       return;
     }
     this.io.to(targetId).emit('tagged:you');
+  }
+
+  fixAlarm(playerId: string, stationCodeStr: string): void {
+    const p = this.players.find((x) => x.id === playerId);
+    if (!p || p.ghost) throw new Error('INVALID_TARGET');
+    if (this.phase !== 'playing') throw new Error('NOT_PLAYING');
+    if (!this.alarmFixStation) throw new Error('NO_ALARM');
+    const stationId = this.parseStation(stationCodeStr);
+    if (stationId !== this.alarmFixStation) throw new Error('WRONG_STATION');
+    this.alarmFixStation = null;
+  }
+
+  backToLobby(byId: string): void {
+    if (byId !== this.hostId) throw new Error('ONLY_HOST');
+    if (this.phase === 'lobby') throw new Error('ONLY_IN_LOBBY');
+    this.clearTimers();
+    this.phase = 'lobby';
+    this.tasks = [];
+    this.votes.clear();
+    this.voteResult = null;
+    this.meetingReason = null;
+    this.winner = null;
+    this.winReason = null;
+    this.alarmFixStation = null;
+    this.sessionEndsAt = null;
+    this.discussionEndsAt = null;
+    this.votingEndsAt = null;
+    for (const p of this.players) {
+      p.role = null;
+      p.special = null;
+      p.ghost = false;
+    }
   }
 
   shield(byId: string, targetId: string): void {
@@ -415,7 +458,6 @@ export class Room {
   view(forId: string): RoomView {
     const p = this.players.find((x) => x.id === forId);
     const isImpostor = p?.role === 'impostor';
-    const now = Date.now();
     return {
       code: this.code,
       phase: this.phase,
@@ -431,7 +473,8 @@ export class Room {
         special: p?.special ?? null,
         ghost: p?.ghost ?? false,
         tasks: this.tasks.filter((t) => t.assignedTo === forId),
-        sabotageAvailable: isImpostor && this.phase === 'playing' ? ['alarm', 'lock'] : [],
+        sabotageAvailable:
+          isImpostor && this.phase === 'playing' && !this.alarmFixStation ? ['alarm', 'lock'] : [],
         canVote: !!p && !p.ghost && this.phase === 'voting',
         canShield:
           p?.special === 'doctor' && !p.ghost && this.phase === 'playing' && !this.shieldUsed,
@@ -451,7 +494,7 @@ export class Room {
           }
         : null,
       voteResult: this.voteResult,
-      alarmUntil: this.alarmUntil && this.alarmUntil > now ? this.alarmUntil : null,
+      alarmFixStation: this.alarmFixStation,
       winner: this.winner,
       winReason: this.winReason,
       sessionEndsAt: this.phase === 'playing' ? this.sessionEndsAt : null,
@@ -585,6 +628,20 @@ export function registerGameHandlers(io: Server): void {
       respond(cb, () => {
         if (!room) throw new Error('NO_ROOM');
         room.completeTask(socket.id, String(taskId), String(stationCodeStr));
+      }),
+    );
+
+    socket.on('sabotage:fix', (code, cb) =>
+      respond(cb, () => {
+        if (!room) throw new Error('NO_ROOM');
+        room.fixAlarm(socket.id, String(code));
+      }),
+    );
+
+    socket.on('game:lobby', (cb) =>
+      respond(cb, () => {
+        if (!room) throw new Error('NO_ROOM');
+        room.backToLobby(socket.id);
       }),
     );
 

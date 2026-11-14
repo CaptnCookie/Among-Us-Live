@@ -33,7 +33,12 @@ export default function GameOver({
               : 'winEqual';
 
   const again = () => {
-    socket.emit('game:start', () => {});
+    socket.emit('game:lobby', (res: { ok: boolean; error?: string }) => {
+      if (!res.ok) {
+        const key = `err_${res.error ?? ''}`;
+        alert(t(key) === key ? t('err_default') : t(key));
+      }
+    });
   };
 
   return (
@@ -64,7 +69,7 @@ export default function GameOver({
 
       {room.you.id === room.hostId && (
         <button className="btn primary" onClick={again}>
-          {t('playAgain')}
+          {t('backToLobby')}
         </button>
       )}
       <button className="btn ghostbtn" onClick={onLeave}>

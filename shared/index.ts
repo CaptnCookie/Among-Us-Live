@@ -79,7 +79,7 @@ export type RoomView = {
     votedPlayerIds: string[];
   } | null;
   voteResult: { ejected: string | null; tally: VoteTally } | null;
-  alarmUntil: number | null;
+  alarmFixStation: string | null;
   winner: Winner | null;
   winReason: WinReason | null;
   sessionEndsAt: number | null;
@@ -94,6 +94,8 @@ export type ClientToServer = {
   'game:start': (cb?: (res: Ok<RoomView>) => void) => void;
   'task:complete': (taskId: string, stationCode: string, cb?: (res: Ok<RoomView>) => void) => void;
   'sabotage:trigger': (type: SabotageType, cb?: (res: Ok<RoomView>) => void) => void;
+  'sabotage:fix': (stationCode: string, cb?: (res: Ok<RoomView>) => void) => void;
+  'game:lobby': (cb?: (res: Ok<RoomView>) => void) => void;
   'tag:player': (targetId: string, cb?: (res: Ok<RoomView>) => void) => void;
   'tag:confirm': (cb?: (res: Ok<RoomView>) => void) => void;
   'shield:player': (targetId: string, cb?: (res: Ok<RoomView>) => void) => void;
@@ -128,6 +130,6 @@ export const STATIONS: Station[] = 'ABCDEFGH'.split('').map((label) => ({ id: la
 
 export const QR_PREFIX = 'AUL';
 
-export function stationCode(roomCode: string, stationId: string): string {
-  return `${QR_PREFIX}:${roomCode}:${stationId}`;
+export function stationCode(stationId: string): string {
+  return `${QR_PREFIX}:${stationId}`;
 }

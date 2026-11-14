@@ -11,23 +11,13 @@ const LABELS: Record<Lang, T> = {
 };
 
 export default function QrSheet({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void }) {
-  const [code, setCode] = useState('');
   const [cells, setCells] = useState<{ label: string; dataUrl: string; payload: string }[]>([]);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    setCode((params.get('code') ?? '').toUpperCase());
-  }, []);
-
-  useEffect(() => {
-    if (!/^[A-Z0-9]{4}$/.test(code)) {
-      setCells([]);
-      return;
-    }
     let cancelled = false;
     Promise.all(
       STATIONS.map(async (station) => {
-        const payload = stationCode(code, station.id);
+        const payload = stationCode(station.id);
         const dataUrl = await QRCode.toDataURL(payload, { width: 320, margin: 2 });
         return { label: station.label, dataUrl, payload };
       }),
@@ -37,7 +27,7 @@ export default function QrSheet({ lang, setLang }: { lang: Lang; setLang: (l: La
     return () => {
       cancelled = true;
     };
-  }, [code]);
+  }, []);
 
   return (
     <div className="app">
@@ -49,14 +39,6 @@ export default function QrSheet({ lang, setLang }: { lang: Lang; setLang: (l: La
           </button>
         </div>
         <div className="panel">
-          <label className="muted">Room code</label>
-          <input
-            className="input"
-            value={code}
-            maxLength={4}
-            style={{ textTransform: 'uppercase', fontSize: '1.4rem', letterSpacing: '0.3em' }}
-            onChange={(e) => setCode(e.target.value.toUpperCase())}
-          />
           <p className="muted">{LABELS[lang]('qrSheetHint')}</p>
           {cells.length > 0 && (
             <button className="btn primary" onClick={() => window.print()}>

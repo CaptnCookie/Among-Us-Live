@@ -51,6 +51,12 @@ export default function Home({
       <h1 className="center">{t('appName')}</h1>
       <p className="center muted">{t('tagline')}</p>
 
+      <div className="row" style={{ justifyContent: 'center' }}>
+        <a className="btn ghostbtn" style={{ width: 'auto', padding: '8px 14px' }} href="/qr-sheet" target="_blank" rel="noreferrer">
+          {t('qrSheet')}
+        </a>
+      </div>
+
       <div className="panel">
         <label className="muted">{t('yourName')}</label>
         <input className="input" value={name} maxLength={20} onChange={(e) => setName(e.target.value)} />

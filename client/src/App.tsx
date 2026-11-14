@@ -8,6 +8,7 @@ import Starfield from './components/Starfield';
 import RoleReveal from './components/RoleReveal';
 import Ejection from './components/Ejection';
 import MeetingBanner from './components/MeetingBanner';
+import { QRScanner } from './components/QRScanner';
 import Home from './screens/Home';
 import Lobby from './screens/Lobby';
 import Game from './screens/Game';
@@ -60,7 +61,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const onAlarm = () => sound.play('alarm');
+    const onAlarm = () => sound.startAlarm();
     const onUpdate = (view: RoomView) => {
       if (view.yourToken) {
         const current = loadSession();
@@ -107,6 +108,7 @@ export default function App() {
     const onClose = () => {
       saveSession(null);
       setRoom(null);
+      sound.stopAlarm();
     };
     const onDisconnect = () => setDisconnected(true);
     const onConnect = () => setDisconnected(false);
@@ -140,6 +142,7 @@ export default function App() {
 
   const notify = useCallback<Notify>((message) => setFlash(message), []);
   const [muted, setMuted] = useState(sound.muted);
+  const [fixingAlarm, setFixingAlarm] = useState(false);
 
   if (window.location.pathname === '/qr-sheet') {
     return <QrSheet lang={lang} setLang={setLang} />;
@@ -149,9 +152,15 @@ export default function App() {
     socket.emit('room:leave');
     saveSession(null);
     setRoom(null);
+    sound.stopAlarm();
   };
 
-  const alarmActive = !!room?.alarmUntil && room.alarmUntil > Date.now();
+  const alarmActive = !!room?.alarmFixStation;
+
+  useEffect(() => {
+    if (!alarmActive || room?.phase === 'gameover') sound.stopAlarm();
+    if (!alarmActive) setFixingAlarm(false);
+  }, [alarmActive, room?.phase]);
   const progress = room ? (room.taskProgress.total > 0 ? room.taskProgress.done / room.taskProgress.total : 0) : 0;
 
   return (
@@ -177,7 +186,36 @@ export default function App() {
             {room.sessionEndsAt && <SessionTimer endsAt={room.sessionEndsAt} />}
           </div>
         )}
-        {alarmActive && <div className="alarm-overlay">{t('alarm')}</div>}
+        {alarmActive && room?.phase === 'playing' && (
+          <div className="alarm-overlay">
+            <div>{t('alarm')}</div>
+            {fixingAlarm ? (
+              <QRScanner
+                onError={(message) => notify(message)}
+                onResult={(code) => {
+                  socket.emit('sabotage:fix', code, (res: { ok: boolean; error?: string }) => {
+                    if (res.ok) {
+                      setFixingAlarm(false);
+                      notify(t('alarmFixed'));
+                    } else {
+                      const key = `err_${res.error ?? ''}`;
+                      notify(t(key) === key ? t('err_default') : t(key));
+                    }
+                  });
+                }}
+              />
+            ) : (
+              <>
+                <p>
+                  {t('alarmFixHint')} <strong>{room?.alarmFixStation}</strong>
+                </p>
+                <button className="btn info" onClick={() => setFixingAlarm(true)}>
+                  {t('fixAlarm')}
+                </button>
+              </>
+            )}
+          </div>
+        )}
 
         {!room ? (
           <Home t={t} lang={lang} setLang={setLang} notify={notify} disconnected={disconnected} />

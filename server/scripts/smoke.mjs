@@ -78,7 +78,12 @@ try {
   check('sabotage alarm ok', sabRes.ok);
 
   const crewView = await crewViewP;
-  check('alarm broadcast', crewView.alarmUntil !== null);
+  check('alarm broadcast', crewView.alarmFixStation !== null);
+
+  const wrongFix = await emit(host, 'sabotage:fix', 'AUL:Z');
+  check('wrong fix station rejected', !wrongFix.ok && wrongFix.error === 'WRONG_STATION');
+  const fixRes = await emit(host, 'sabotage:fix', `AUL:${crewView.alarmFixStation}`);
+  check('alarm fixed', fixRes.ok);
 
   const gameoverP = new Promise((resolve) => {
     const handler = (v) => {
@@ -93,7 +98,7 @@ try {
     if (view.you.role !== 'crew') continue;
     const sock = { host, p2, p3 }[name];
     for (const task of view.you.tasks) {
-      const res = await emit(sock, 'task:complete', task.id, `AUL:${code}:${task.stationId}`);
+      const res = await emit(sock, 'task:complete', task.id, `AUL:${task.stationId}`);
       if (!res.ok) {
         console.log('task error', res.error, task.id, task.stationId);
         failures++;

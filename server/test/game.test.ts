@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Server } from 'socket.io';
-import { DEFAULT_SETTINGS, stationCode } from '@aul/shared';
+import { DEFAULT_SETTINGS, STATIONS, stationCode } from '@aul/shared';
 import { Room } from '../src/game.js';
 
 const io = { to: () => ({ emit: () => {} }) } as unknown as Server;
@@ -39,12 +39,12 @@ test('task completion requires a code from this room and the correct station', (
 
   assert.throws(() => room.completeTask(crew.id, task.id, 'AUL:OTHER:A'), /WRONG_ROOM_CODE/);
   const wrongStation = 'ABCDEFGH'.split('').find((s) => s !== task.stationId)!;
-  assert.throws(() => room.completeTask(crew.id, task.id, stationCode('TEST', wrongStation)), /WRONG_STATION/);
-  assert.throws(() => room.completeTask('pX', task.id, stationCode('TEST', task.stationId)), /NOT_YOUR_TASK/);
+  assert.throws(() => room.completeTask(crew.id, task.id, stationCode(wrongStation)), /WRONG_STATION/);
+  assert.throws(() => room.completeTask('pX', task.id, stationCode(task.stationId)), /NOT_YOUR_TASK/);
 
-  room.completeTask(crew.id, task.id, stationCode('TEST', task.stationId));
-  assert.ok(task.done);
-  assert.throws(() => room.completeTask(crew.id, task.id, stationCode('TEST', task.stationId)), /ALREADY_DONE/);
+  room.completeTask(crew.id, task.id, `AUL:TEST:${task.stationId}`);
+  assert.ok(task.done, 'legacy room-bound codes are still accepted');
+  assert.throws(() => room.completeTask(crew.id, task.id, stationCode(task.stationId)), /ALREADY_DONE/);
 });
 
 test('crew wins when all tasks are completed', () => {
@@ -52,7 +52,7 @@ test('crew wins when all tasks are completed', () => {
   room.start();
   for (const crew of crewOf(room)) {
     for (const task of room.tasks.filter((t) => t.assignedTo === crew.id)) {
-      room.completeTask(crew.id, task.id, stationCode('TEST', task.stationId));
+      room.completeTask(crew.id, task.id, stationCode(task.stationId));
     }
   }
   assert.equal(room.phase, 'gameover');
@@ -228,7 +228,7 @@ test('sabotage is impostor-only and locking blocks task completion temporarily',
   const locked = room.tasks.find((t) => t.lockedUntil && t.lockedUntil > Date.now());
   assert.ok(locked, 'sabotage should lock one open task');
   assert.throws(
-    () => room.completeTask(locked.assignedTo!, locked.id, stationCode('TEST', locked.stationId)),
+    () => room.completeTask(locked.assignedTo!, locked.id, stationCode(locked.stationId)),
     /TASK_LOCKED/,
   );
 });
@@ -323,4 +323,52 @@ test('custom tasks are validated and mixed into the dealt tasks', () => {
   assert.ok(texts.some((x) => x.startsWith('task-')), 'custom tasks should be dealt to players');
   assert.ok(texts.some((x) => !x.startsWith('task-')), 'pack tasks are still in the pool');
   assert.throws(() => room.updateSettings('p1', { customTasks: ['nope'] }), /ONLY_HOST/);
+});
+
+test('alarm sabotage blocks tasks until someone scans the fix station', () => {
+  const room = makeRoom(4);
+  room.start();
+  const impostor = impostorOf(room);
+  const crew = crewOf(room)[0];
+  const task = room.tasks.find((t) => t.assignedTo === crew.id)!;
+
+  room.sabotage('alarm', impostor.id);
+  assert.ok(room.alarmFixStation, 'alarm has a fix station');
+  assert.throws(() => room.sabotage('alarm', impostor.id), /ALARM_ACTIVE/, 'no double alarm');
+  assert.throws(() => room.completeTask(crew.id, task.id, stationCode(task.stationId)), /ALARM_ACTIVE/);
+
+  const wrong = STATIONS.map((x) => x.id).find((x) => x !== room.alarmFixStation)!;
+  assert.throws(() => room.fixAlarm(crew.id, stationCode(wrong)), /WRONG_STATION/);
+  assert.throws(() => room.fixAlarm(crew.id, `AUL:OTHER:${room.alarmFixStation}`), /WRONG_ROOM_CODE/);
+
+  room.fixAlarm(crew.id, stationCode(room.alarmFixStation!));
+  assert.equal(room.alarmFixStation, null);
+  assert.throws(() => room.fixAlarm(crew.id, stationCode(room.alarmFixStation ?? 'A')), /NO_ALARM/);
+
+  room.completeTask(crew.id, task.id, stationCode(task.stationId));
+  assert.ok(task.done, 'tasks work again after the fix');
+});
+
+test('host can return the finished game to the lobby', () => {
+  const room = makeRoom(3, { tasksPerCrew: 2 });
+  room.start();
+  for (const crew of crewOf(room)) {
+    for (const task of room.tasks.filter((t) => t.assignedTo === crew.id)) {
+      room.completeTask(crew.id, task.id, stationCode(task.stationId));
+    }
+  }
+  assert.equal(room.phase, 'gameover');
+
+  assert.throws(() => room.backToLobby('p1'), /ONLY_HOST/);
+  room.backToLobby('p0');
+
+  assert.equal(room.phase, 'lobby');
+  assert.equal(room.winner, null);
+  assert.equal(room.winReason, null);
+  assert.equal(room.tasks.length, 0);
+  assert.ok(room.players.every((p) => p.role === null && p.special === null && !p.ghost));
+
+  room.start();
+  assert.equal(room.phase, 'playing');
+  assert.ok(room.players.every((p) => p.role !== null), 'a new game can start from the lobby');
 });

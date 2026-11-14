@@ -14,6 +14,7 @@ const MUSIC_FILE = '/sounds/music.mp3';
 const missing = new Set<string>();
 let muted = localStorage.getItem('aul-mute') === '1';
 let music: HTMLAudioElement | null = null;
+let alarm: HTMLAudioElement | null = null;
 
 function audioFor(name: SoundName): HTMLAudioElement | null {
   if (missing.has(name)) return null;
@@ -39,6 +40,22 @@ export const sound = {
     if (!el) return;
     el.volume = 0.8;
     el.play().catch(() => missing.add(name));
+  },
+  startAlarm(): void {
+    if (muted || missing.has('alarm')) return;
+    if (!alarm) {
+      alarm = audioFor('alarm');
+      if (!alarm) return;
+      alarm.loop = true;
+    }
+    alarm.currentTime = 0;
+    alarm.play().catch(() => {});
+  },
+  stopAlarm(): void {
+    if (alarm) {
+      alarm.pause();
+      alarm.currentTime = 0;
+    }
   },
   startMusic(): void {
     if (muted) return;

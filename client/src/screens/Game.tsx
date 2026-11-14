@@ -278,7 +278,7 @@ export default function Game({
           <div className="row">
             <input
               className="input"
-              placeholder={stationCode(room.code, 'A')}
+              placeholder={stationCode('A')}
               value={manualCode}
               onChange={(e) => setManualCode(e.target.value.toUpperCase())}
             />
