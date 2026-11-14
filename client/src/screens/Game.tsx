@@ -114,7 +114,10 @@ export default function Game({
 
   const sabotage = (type: 'alarm' | 'lock') => {
     socket.emit('sabotage:trigger', type, (res: { ok: boolean; error?: string }) => {
-      if (!res.ok) notify(t('err_default'));
+      if (!res.ok) {
+        const key = `err_${res.error ?? ''}`;
+        notify(t(key) === key ? t('err_default') : t(key));
+      }
     });
   };
 

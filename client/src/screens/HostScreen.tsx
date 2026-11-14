@@ -113,15 +113,17 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
       setSettings(v.settings);
     };
     const onHackWindow = () => sound.play('reveal');
-    socket.on('host:update', onUpdate);
-    socket.on('hack:window', onHackWindow);
-    socket.on('room:close', () => {
+    const onClose = () => {
       setView(null);
       localStorage.removeItem('aul-host');
-    });
+    };
+    socket.on('host:update', onUpdate);
+    socket.on('hack:window', onHackWindow);
+    socket.on('room:close', onClose);
     return () => {
       socket.off('host:update', onUpdate);
       socket.off('hack:window', onHackWindow);
+      socket.off('room:close', onClose);
     };
   }, []);
 

@@ -49,7 +49,10 @@ export default function Meeting({
 
   const skipDiscussion = () => {
     socket.emit('meeting:skipDiscussion', (res: { ok: boolean; error?: string }) => {
-      if (!res.ok) notify(t('err_default'));
+      if (!res.ok) {
+        const key = `err_${res.error ?? ''}`;
+        notify(t(key) === key ? t('err_default') : t(key));
+      }
     });
   };
 

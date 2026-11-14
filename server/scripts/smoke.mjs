@@ -135,7 +135,7 @@ try {
   await emit(p2, 'room:join', code2, 'Bob');
   await emit(p3, 'room:join', code2, 'Carol');
   await emit(p4, 'room:join', code2, 'Dave');
-  const shortCooldown = await emit(host, 'settings:update', { killCooldownSeconds: 1, enabledSpecials: [] });
+  const shortCooldown = await emit(host, 'settings:update', { killCooldownSeconds: 3, enabledSpecials: [] });
   check('kill cooldown setting ok', shortCooldown.ok);
   const s2 = nextUpdate(p2);
   const s3 = nextUpdate(p3);
@@ -161,7 +161,8 @@ try {
   check('meeting call ok', callRes.ok && callRes.data.phase === 'meeting');
 
   const votingP = nextUpdate(impSock2);
-  await emit(p2, 'meeting:skipDiscussion');
+  const skipRes = await emit(p2, 'meeting:skipDiscussion');
+  check('skip discussion ok', skipRes.ok);
   const votingView = await votingP;
   check('voting phase', votingView.phase === 'voting');
 
@@ -171,8 +172,13 @@ try {
   check('skip vote returns to playing', afterVote.ok && afterVote.data.phase === 'playing');
 
   const otherCrew = Object.entries(views2).find(([n, v]) => v.you.role === 'crew' && n !== crewEntry2[0]);
-  await wait(1200);
-  const tagRes = await emit(impSock2, 'tag:player', otherCrew[1].you.id);
+  let tagRes = null;
+  for (let attempt = 0; attempt < 16; attempt++) {
+    tagRes = await emit(impSock2, 'tag:player', otherCrew[1].you.id);
+    if (tagRes.ok) break;
+    if (tagRes.error !== 'TAG_COOLDOWN') break;
+    await wait(500);
+  }
   if (!tagRes.ok) console.log('tag error:', tagRes.error);
   const confirmRes = await emit({ p2, p3, p4 }[otherCrew[0]], 'tag:confirm');
   if (!confirmRes.ok) console.log('confirm error:', confirmRes.error);

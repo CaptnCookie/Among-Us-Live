@@ -129,6 +129,9 @@ export default function App() {
     const onClose = () => {
       saveSession(null);
       setRoom(null);
+      setShowReveal(false);
+      setEjection(null);
+      setBanner(null);
       sound.stopAlarm();
     };
     const onDisconnect = () => setDisconnected(true);
@@ -188,6 +191,9 @@ export default function App() {
     socket.emit('room:leave');
     saveSession(null);
     setRoom(null);
+    setShowReveal(false);
+    setEjection(null);
+    setBanner(null);
     sound.stopAlarm();
   };
 
