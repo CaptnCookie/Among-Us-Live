@@ -54,6 +54,9 @@ export class Room {
   winReason: WinReason | null = null;
   sessionEndsAt: number | null = null;
   tokens = new Map<string, PlayerState>();
+  shieldTargetId: string | null = null;
+  shieldUsed = false;
+  sheriffShotUsed = false;
   private timers: NodeJS.Timeout[] = [];
 
   constructor(public io: Server, code: string) {
@@ -64,7 +67,7 @@ export class Room {
     const used = new Set(this.players.map((p) => p.color));
     let color = 0;
     while (used.has(color)) color++;
-    const player: PlayerState = { id, name, isHost, role: null, ghost: false, connected: true, color };
+    const player: PlayerState = { id, name, isHost, role: null, special: null, ghost: false, connected: true, color };
     this.players.push(player);
     if (isHost) this.hostId = id;
     const token = randomUUID();
@@ -128,8 +131,20 @@ export class Room {
     const impostorCount = Math.max(1, Math.min(this.settings.impostorCount, Math.floor((count - 1) / 2) || 1));
     const order = shuffle(this.players.map((p) => p.id));
     const impostors = new Set(order.slice(0, impostorCount));
-    for (const p of this.players) p.role = impostors.has(p.id) ? 'impostor' : 'crew';
+    for (const p of this.players) {
+      p.role = impostors.has(p.id) ? 'impostor' : 'crew';
+      p.special = null;
+    }
     for (const p of this.players) p.ghost = false;
+
+    const wantsJester = this.settings.enabledSpecials.includes('jester');
+    const others = shuffle(this.players.filter((p) => p.role === 'crew'));
+    let idx = 0;
+    if (wantsJester && idx < others.length) others[idx++].role = 'jester';
+    for (const special of shuffle(this.settings.enabledSpecials.filter((x) => x !== 'jester'))) {
+      if (idx >= others.length) break;
+      others[idx++].special = special;
+    }
 
     const crew = this.players.filter((p) => p.role === 'crew');
     const templates = shuffle(TASK_PACK);
@@ -157,6 +172,9 @@ export class Room {
     this.winner = null;
     this.winReason = null;
     this.alarmUntil = null;
+    this.shieldTargetId = null;
+    this.shieldUsed = false;
+    this.sheriffShotUsed = false;
     this.sessionEndsAt = Date.now() + this.settings.sessionSeconds * 1000;
     this.scheduleSessionEnd();
   }
@@ -246,7 +264,42 @@ export class Room {
     if (this.phase !== 'playing') throw new Error('NOT_PLAYING');
     const target = this.players.find((p) => p.id === targetId);
     if (!target || target.ghost || target.role === 'impostor') throw new Error('INVALID_TARGET');
+    if (this.shieldTargetId === targetId) {
+      this.shieldTargetId = null;
+      this.io.to(byId).emit('tag:blocked');
+      return;
+    }
     this.io.to(targetId).emit('tagged:you');
+  }
+
+  shield(byId: string, targetId: string): void {
+    const doctor = this.players.find((p) => p.id === byId);
+    if (!doctor || doctor.special !== 'doctor' || doctor.ghost) throw new Error('NOT_DOCTOR');
+    if (this.phase !== 'playing') throw new Error('NOT_PLAYING');
+    if (this.shieldUsed) throw new Error('SHIELD_USED');
+    const target = this.players.find((p) => p.id === targetId);
+    if (!target || target.ghost) throw new Error('INVALID_TARGET');
+    this.shieldUsed = true;
+    this.shieldTargetId = targetId;
+  }
+
+  sheriffShoot(byId: string, targetId: string): void {
+    const sheriff = this.players.find((p) => p.id === byId);
+    if (!sheriff || sheriff.special !== 'sheriff' || sheriff.ghost) throw new Error('NOT_SHERIFF');
+    if (this.phase !== 'playing') throw new Error('NOT_PLAYING');
+    if (this.sheriffShotUsed) throw new Error('ALREADY_SHOT');
+    const target = this.players.find((p) => p.id === targetId);
+    if (!target || target.ghost || target.id === byId) throw new Error('INVALID_TARGET');
+    this.sheriffShotUsed = true;
+    if (target.role === 'impostor') {
+      target.ghost = true;
+      this.finish('crew', 'shot');
+      return;
+    }
+    sheriff.ghost = true;
+    if (this.checkWin()) return;
+    this.meetingReason = 'tag';
+    this.beginDiscussion();
   }
 
   confirmTag(playerId: string): void {
@@ -271,6 +324,8 @@ export class Room {
     this.votes.clear();
     this.voteResult = null;
     this.votingEndsAt = null;
+    this.shieldTargetId = null;
+    this.shieldUsed = false;
     this.discussionEndsAt = Date.now() + this.settings.discussionSeconds * 1000;
     this.timers.push(setTimeout(() => this.beginVoting(), this.settings.discussionSeconds * 1000 + 100));
   }
@@ -314,6 +369,10 @@ export class Room {
       ejected = top.playerId;
       const p = this.players.find((x) => x.id === ejected);
       if (p) p.ghost = true;
+      if (p?.role === 'jester') {
+        this.finish('jester', 'jester_voted');
+        return;
+      }
     }
     this.voteResult = { ejected, tally };
     this.phase = 'playing';
@@ -336,8 +395,12 @@ export class Room {
     for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof GameSettings)[]) {
       const value = patch[key];
       if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
-        this.settings[key] = Math.floor(value);
+        (this.settings[key] as number) = Math.floor(value);
       }
+    }
+    if (Array.isArray(patch.enabledSpecials)) {
+      const valid: readonly string[] = ['jester', 'doctor', 'sheriff'];
+      this.settings.enabledSpecials = patch.enabledSpecials.filter((x) => valid.includes(x));
     }
     this.settings.impostorCount = Math.max(1, this.settings.impostorCount);
   }
@@ -358,10 +421,16 @@ export class Room {
       you: {
         id: forId,
         role: p?.role ?? null,
+        special: p?.special ?? null,
         ghost: p?.ghost ?? false,
         tasks: this.tasks.filter((t) => t.assignedTo === forId),
         sabotageAvailable: isImpostor && this.phase === 'playing' ? ['alarm', 'lock'] : [],
         canVote: !!p && !p.ghost && this.phase === 'voting',
+        canShield:
+          p?.special === 'doctor' && !p.ghost && this.phase === 'playing' && !this.shieldUsed,
+        canShoot:
+          p?.special === 'sheriff' && !p.ghost && this.phase === 'playing' && !this.sheriffShotUsed,
+        shieldTargetId: p?.special === 'doctor' ? this.shieldTargetId : null,
       },
       stationLabels: STATIONS.map((s) => s.label),
       taskProgress: { done: this.tasks.filter((t) => t.done).length, total: this.tasks.length },
@@ -530,6 +599,20 @@ export function registerGameHandlers(io: Server): void {
       respond(cb, () => {
         if (!room) throw new Error('NO_ROOM');
         room.confirmTag(socket.id);
+      }),
+    );
+
+    socket.on('shield:player', (targetId, cb) =>
+      respond(cb, () => {
+        if (!room) throw new Error('NO_ROOM');
+        room.shield(socket.id, String(targetId));
+      }),
+    );
+
+    socket.on('sheriff:shoot', (targetId, cb) =>
+      respond(cb, () => {
+        if (!room) throw new Error('NO_ROOM');
+        room.sheriffShoot(socket.id, String(targetId));
       }),
     );
 

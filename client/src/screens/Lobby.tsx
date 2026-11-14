@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { Lang, RoomView } from '@aul/shared';
+import type { Lang, OptionalRole, RoomView } from '@aul/shared';
+import { OPTIONAL_ROLES } from '@aul/shared';
 import { socket } from '../socket';
 import Crewmate from '../components/Crewmate';
 import type { Notify } from '../App';
@@ -27,7 +28,7 @@ export default function Lobby({
 
   useEffect(() => setSettings(room.settings), [room.settings]);
 
-  const patch = (key: keyof RoomView['settings'], value: number) => {
+  const patch = (key: keyof RoomView['settings'], value: number | OptionalRole[]) => {
     const next = { ...settings, [key]: value };
     setSettings(next);
     socket.emit('settings:update', { [key]: value }, (res: { ok: boolean; error?: string }) => {
@@ -88,6 +89,24 @@ export default function Lobby({
             <NumberField label={t('sessionMinutes')} value={Math.round(settings.sessionSeconds / 60)} min={1} onChange={(v) => patch('sessionSeconds', v * 60)} />
             <NumberField label={t('discussionSeconds')} value={settings.discussionSeconds} min={15} onChange={(v) => patch('discussionSeconds', v)} />
             <NumberField label={t('votingSeconds')} value={settings.votingSeconds} min={15} onChange={(v) => patch('votingSeconds', v)} />
+            <h2>{t('specialRoles')}</h2>
+            {OPTIONAL_ROLES.map((role: OptionalRole) => (
+              <div key={role} className="row" style={{ margin: '8px 0' }}>
+                <span>{t(`roleBadge${role.charAt(0).toUpperCase()}${role.slice(1)}`)}</span>
+                <div className="spacer" />
+                <button
+                  className={`btn ${settings.enabledSpecials.includes(role) ? 'info' : 'ghostbtn'}`}
+                  style={{ width: 110, margin: 0, padding: '8px 0' }}
+                  onClick={() =>
+                    patch('enabledSpecials', settings.enabledSpecials.includes(role)
+                      ? settings.enabledSpecials.filter((r) => r !== role)
+                      : [...settings.enabledSpecials, role])
+                  }
+                >
+                  {settings.enabledSpecials.includes(role) ? 'ON' : 'OFF'}
+                </button>
+              </div>
+            ))}
           </div>
           <button className="btn primary" disabled={!canStart} onClick={start}>
             {t('startGame')}

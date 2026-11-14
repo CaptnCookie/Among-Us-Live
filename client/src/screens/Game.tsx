@@ -22,18 +22,44 @@ export default function Game({
   onLeave: () => void;
 }) {
   const isImpostor = room.you.role === 'impostor';
+  const isJester = room.you.role === 'jester';
+  const roleTitle =
+    room.you.special === 'doctor'
+      ? t('roleDoctor')
+      : room.you.special === 'sheriff'
+        ? t('roleSheriff')
+        : isJester
+          ? t('roleJester')
+          : isImpostor
+            ? t('impostorYou')
+            : t('crewYou');
+  const roleGoal =
+    room.you.special === 'doctor'
+      ? t('doctorGoal')
+      : room.you.special === 'sheriff'
+        ? t('sheriffGoal')
+        : isJester
+          ? t('jesterGoal')
+          : isImpostor
+            ? t('impostorGoal')
+            : t('crewGoal');
   const [scanningTask, setScanningTask] = useState<Task | null>(null);
   const [manualCode, setManualCode] = useState('');
   const [tagTarget, setTagTarget] = useState<string | null>(null);
   const [tagged, setTagged] = useState(false);
+  const [shieldTarget, setShieldTarget] = useState<string | null>(null);
+  const [shootTarget, setShootTarget] = useState<string | null>(null);
 
   useEffect(() => {
     const onTagged = () => setTagged(true);
+    const onBlocked = () => notify(t('tagBlocked'));
     socket.on('tagged:you', onTagged);
+    socket.on('tag:blocked', onBlocked);
     return () => {
       socket.off('tagged:you', onTagged);
+      socket.off('tag:blocked', onBlocked);
     };
-  }, []);
+  }, [notify, t]);
 
   const complete = (task: Task, code: string) => {
     socket.emit('task:complete', task.id, code, (res: { ok: boolean; error?: string }) => {
@@ -83,8 +109,8 @@ export default function Game({
         <div style={{ display: 'flex', justifyContent: 'center' }}>
           <Crewmate color={room.players.find((p) => p.id === room.you.id)?.color ?? 0} ghost={room.you.ghost} size={64} float />
         </div>
-        <strong>{isImpostor ? t('impostorYou') : t('crewYou')}</strong>
-        <div className="muted">{isImpostor ? t('impostorGoal') : t('crewGoal')}</div>
+        <strong>{roleTitle}</strong>
+        <div className="muted">{roleGoal}</div>
         {isImpostor && (
           <div style={{ marginTop: 6 }}>
             {t('impostorsAre')}{' '}
@@ -98,7 +124,7 @@ export default function Game({
 
       {room.you.ghost && <div className="panel center">{t('ghostMode')}</div>}
 
-      {!isImpostor && (
+      {room.you.role === 'crew' && (
         <>
           <h2>
             {t('yourTasks')} ({doneCount}/{room.you.tasks.length})
@@ -142,6 +168,85 @@ export default function Game({
               </button>
             ))}
         </>
+      )}
+
+      {room.you.special === 'doctor' && !room.you.ghost && (
+        <>
+          <h2>{t('shield')}</h2>
+          {room.you.shieldTargetId && (
+            <p className="muted">
+              {t('shieldActive')} {room.players.find((p) => p.id === room.you.shieldTargetId)?.name}
+            </p>
+          )}
+          {room.you.canShield ? (
+            room.players
+              .filter((p) => !p.ghost)
+              .map((p) => (
+                <button key={p.id} className="btn" onClick={() => setShieldTarget(p.id)}>
+                  {p.name}
+                </button>
+              ))
+          ) : (
+            <p className="muted">{t('shieldUsed')}</p>
+          )}
+          {shieldTarget && (
+            <div className="panel">
+              <p>{t('shield')} — {room.players.find((p) => p.id === shieldTarget)?.name}?</p>
+              <button
+                className="btn info"
+                onClick={() => {
+                  socket.emit('shield:player', shieldTarget, () => {});
+                  setShieldTarget(null);
+                }}
+              >
+                {t('confirm')}
+              </button>
+              <button className="btn ghostbtn" onClick={() => setShieldTarget(null)}>
+                {t('cancel')}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+
+      {room.you.special === 'sheriff' && !room.you.ghost && (
+        <>
+          <h2>{t('shoot')}</h2>
+          {room.you.canShoot ? (
+            room.players
+              .filter((p) => !p.ghost && p.id !== room.you.id)
+              .map((p) => (
+                <button key={p.id} className="btn" onClick={() => setShootTarget(p.id)}>
+                  {p.name}
+                </button>
+              ))
+          ) : (
+            <p className="muted">{t('shotUsed')}</p>
+          )}
+          {shootTarget && (
+            <div className="panel">
+              <p>{t('shoot')} — {room.players.find((p) => p.id === shootTarget)?.name}?</p>
+              <button
+                className="btn danger"
+                onClick={() => {
+                  socket.emit('sheriff:shoot', shootTarget, () => {});
+                  setShootTarget(null);
+                }}
+              >
+                {t('confirm')}
+              </button>
+              <button className="btn ghostbtn" onClick={() => setShootTarget(null)}>
+                {t('cancel')}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+
+      {isJester && !room.you.ghost && (
+        <div className="panel center">
+          <strong>{t('jesterGoal')}</strong>
+        </div>
       )}
 
       {!room.you.ghost && (

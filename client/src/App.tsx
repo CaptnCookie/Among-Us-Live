@@ -160,8 +160,28 @@ export default function App() {
           <RoleReveal
             isImpostor={room.you.role === 'impostor'}
             color={room.players.find((p) => p.id === room.you.id)?.color ?? 0}
-            title={room.you.role === 'impostor' ? t('impostorYou') : t('crewYou')}
-            goal={room.you.role === 'impostor' ? t('impostorGoal') : t('crewGoal')}
+            title={
+              room.you.role === 'impostor'
+                ? t('impostorYou')
+                : room.you.role === 'jester'
+                  ? t('roleJester')
+                  : room.you.special === 'doctor'
+                    ? t('roleDoctor')
+                    : room.you.special === 'sheriff'
+                      ? t('roleSheriff')
+                      : t('crewYou')
+            }
+            goal={
+              room.you.role === 'impostor'
+                ? t('impostorGoal')
+                : room.you.role === 'jester'
+                  ? t('jesterGoal')
+                  : room.you.special === 'doctor'
+                    ? t('doctorGoal')
+                    : room.you.special === 'sheriff'
+                      ? t('sheriffGoal')
+                      : t('crewGoal')
+            }
             onDone={() => setShowReveal(false)}
           />
         )}

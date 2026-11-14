@@ -1,12 +1,17 @@
 export type Lang = 'en' | 'de';
 
-export type Role = 'crew' | 'impostor';
+export type Role = 'crew' | 'impostor' | 'jester';
+export type Special = 'doctor' | 'sheriff';
+export type OptionalRole = Special | 'jester';
+export type Winner = Role;
+export const OPTIONAL_ROLES: OptionalRole[] = ['jester', 'doctor', 'sheriff'];
 
 export type PlayerState = {
   id: string;
   name: string;
   isHost: boolean;
   role: Role | null;
+  special: Special | null;
   ghost: boolean;
   connected: boolean;
   color: number;
@@ -34,7 +39,7 @@ export type MeetingReason = 'report' | 'emergency' | 'tag';
 
 export type VoteTally = { playerId: string | null; count: number }[];
 
-export type WinReason = 'tasks' | 'impostors_equal' | 'timer' | 'ejected';
+export type WinReason = 'tasks' | 'impostors_equal' | 'timer' | 'ejected' | 'shot' | 'jester_voted';
 
 export type GameSettings = {
   impostorCount: number;
@@ -42,6 +47,7 @@ export type GameSettings = {
   sessionSeconds: number;
   discussionSeconds: number;
   votingSeconds: number;
+  enabledSpecials: OptionalRole[];
 };
 
 export type RoomView = {
@@ -53,10 +59,14 @@ export type RoomView = {
   you: {
     id: string;
     role: Role | null;
+    special: Special | null;
     ghost: boolean;
     tasks: Task[];
     sabotageAvailable: SabotageType[];
     canVote: boolean;
+    canShield: boolean;
+    canShoot: boolean;
+    shieldTargetId: string | null;
   };
   stationLabels: string[];
   taskProgress: { done: number; total: number };
@@ -69,7 +79,7 @@ export type RoomView = {
   } | null;
   voteResult: { ejected: string | null; tally: VoteTally } | null;
   alarmUntil: number | null;
-  winner: Role | null;
+  winner: Winner | null;
   winReason: WinReason | null;
   sessionEndsAt: number | null;
 };
@@ -85,6 +95,8 @@ export type ClientToServer = {
   'sabotage:trigger': (type: SabotageType, cb?: (res: Ok<RoomView>) => void) => void;
   'tag:player': (targetId: string, cb?: (res: Ok<RoomView>) => void) => void;
   'tag:confirm': (cb?: (res: Ok<RoomView>) => void) => void;
+  'shield:player': (targetId: string, cb?: (res: Ok<RoomView>) => void) => void;
+  'sheriff:shoot': (targetId: string, cb?: (res: Ok<RoomView>) => void) => void;
   'meeting:call': (reason: MeetingReason, cb?: (res: Ok<RoomView>) => void) => void;
   'meeting:vote': (targetId: string | null, cb?: (res: Ok<RoomView>) => void) => void;
   'meeting:skipDiscussion': (cb?: (res: Ok<RoomView>) => void) => void;
@@ -94,6 +106,7 @@ export type ServerToClient = {
   'room:update': (view: RoomView) => void;
   'room:close': () => void;
   'tagged:you': () => void;
+  'tag:blocked': () => void;
   'alarm': (until: number) => void;
   'error': (message: string) => void;
 };
@@ -106,6 +119,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   sessionSeconds: 12 * 60,
   discussionSeconds: 120,
   votingSeconds: 45,
+  enabledSpecials: [],
 };
 
 export const STATIONS: Station[] = 'ABCDEFGH'.split('').map((label) => ({ id: label, label }));

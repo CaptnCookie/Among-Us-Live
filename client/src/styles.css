@@ -136,6 +136,7 @@ h2 { font-size: 1.05rem; margin: 18px 0 8px; color: var(--accent-2); }
   letter-spacing: 0.08em;
 }
 .badge.impostor { background: var(--accent); color: #fff; }
+.badge.jester { background: #b052d6; color: #fff; }
 .badge.host { background: var(--accent-2); color: #06232a; }
 .badge.ghost { background: #455a64; color: #fff; }
 
@@ -236,6 +237,7 @@ h2 { font-size: 1.05rem; margin: 18px 0 8px; color: var(--accent-2); }
 .big-title { font-size: 2.2rem; font-weight: 900; margin: 24px 0 8px; text-transform: uppercase; letter-spacing: 0.06em; }
 .win-crew { color: var(--accent-2); text-shadow: 0 0 24px rgba(77, 208, 225, 0.7); }
 .win-impostor { color: var(--accent); text-shadow: 0 0 24px rgba(255, 92, 92, 0.7); }
+.win-jester { color: #b052d6; text-shadow: 0 0 24px rgba(176, 82, 214, 0.7); }
 
 .crewmate { display: block; }
 .crewmate.walk { animation: bob 0.5s ease-in-out infinite alternate; }

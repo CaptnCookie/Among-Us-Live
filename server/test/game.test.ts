@@ -232,3 +232,80 @@ test('sabotage is impostor-only and locking blocks task completion temporarily',
     /TASK_LOCKED/,
   );
 });
+
+test('jester has no tasks and wins when voted out', () => {
+  const room = makeRoom(5, { enabledSpecials: ['jester'] });
+  room.start();
+  const jester = room.players.find((p) => p.role === 'jester');
+  assert.ok(jester, 'jester should be assigned');
+  assert.ok(!room.tasks.some((t) => t.assignedTo === jester!.id), 'jester gets no tasks');
+
+  room.callMeeting(crewOf(room)[0].id, 'emergency');
+  room.skipDiscussion(crewOf(room)[0].id);
+  for (const p of room.players.filter((x) => !x.ghost)) room.castVote(p.id, jester!.id);
+
+  assert.equal(room.phase, 'gameover');
+  assert.equal(room.winner, 'jester');
+  assert.equal(room.winReason, 'jester_voted');
+});
+
+test('doctor shield blocks one tag and is cleared afterwards', () => {
+  const events: Array<{ to: string; event: string }> = [];
+  const recordingIo = {
+    to: (target: string) => ({
+      emit: (event: string) => {
+        events.push({ to: target, event });
+      },
+    }),
+  } as unknown as Server;
+  const room = new Room(recordingIo, 'TEST');
+  for (let i = 0; i < 4; i++) room.addPlayer(`p${i}`, `Player${i}`, i === 0);
+  room.settings = { ...DEFAULT_SETTINGS, enabledSpecials: ['doctor'] };
+  room.start();
+
+  const impostor = impostorOf(room);
+  const doctor = room.players.find((p) => p.special === 'doctor')!;
+  const victim = room.players.find((p) => p.role === 'crew' && p.special === null)!;
+
+  room.shield(doctor.id, victim.id);
+  assert.throws(() => room.shield(doctor.id, victim.id), /SHIELD_USED/);
+
+  room.tagImpostorAction(impostor.id, victim.id);
+  assert.ok(!victim.ghost, 'shielded player must survive the tag');
+  assert.ok(events.some((e) => e.to === impostor.id && e.event === 'tag:blocked'));
+  assert.ok(!events.some((e) => e.event === 'tagged:you'));
+  assert.equal(room.shieldTargetId, null, 'shield is consumed');
+
+  room.tagImpostorAction(impostor.id, victim.id);
+  assert.ok(events.some((e) => e.to === victim.id && e.event === 'tagged:you'));
+
+  assert.throws(() => room.shield(impostor.id, victim.id), /NOT_DOCTOR/);
+});
+
+test('sheriff shooting the impostor wins the game for the crew', () => {
+  const room = makeRoom(5, { enabledSpecials: ['sheriff'] });
+  room.start();
+  const sheriff = room.players.find((p) => p.special === 'sheriff')!;
+
+  room.sheriffShoot(sheriff.id, impostorOf(room).id);
+
+  assert.equal(room.phase, 'gameover');
+  assert.equal(room.winner, 'crew');
+  assert.equal(room.winReason, 'shot');
+  assert.ok(impostorOf(room).ghost);
+});
+
+test('sheriff shooting an innocent becomes a ghost and triggers a tag meeting', () => {
+  const room = makeRoom(5, { enabledSpecials: ['sheriff'] });
+  room.start();
+  const sheriff = room.players.find((p) => p.special === 'sheriff')!;
+  const innocent = room.players.find((p) => p.role === 'crew' && p.special === null)!;
+
+  room.sheriffShoot(sheriff.id, innocent.id);
+
+  assert.ok(sheriff.ghost, 'sheriff ghosts after shooting an innocent');
+  assert.ok(!innocent.ghost);
+  assert.equal(room.phase, 'meeting');
+  assert.equal(room.meetingReason, 'tag');
+  assert.throws(() => room.sheriffShoot(sheriff.id, impostorOf(room).id), /NOT_SHERIFF/);
+});

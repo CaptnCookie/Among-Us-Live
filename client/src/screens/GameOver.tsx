@@ -15,7 +15,10 @@ export default function GameOver({
   lang: Lang;
   onLeave: () => void;
 }) {
+  const jesterWon = room.winner === 'jester';
   const crewWon = room.winner === 'crew';
+  const title = jesterWon ? t('jesterWinTitle') : crewWon ? t('crewWin') : t('impostorWin');
+  const titleClass = jesterWon ? 'win-jester' : crewWon ? 'win-crew' : 'win-impostor';
   const reasonKey =
     room.winReason === 'tasks'
       ? 'winTasks'
@@ -23,7 +26,11 @@ export default function GameOver({
         ? 'winEjected'
         : room.winReason === 'timer'
           ? 'winTimer'
-          : 'winEqual';
+          : room.winReason === 'shot'
+            ? 'winShot'
+            : room.winReason === 'jester_voted'
+              ? 'winJester'
+              : 'winEqual';
 
   const again = () => {
     socket.emit('game:start', () => {});
@@ -31,9 +38,7 @@ export default function GameOver({
 
   return (
     <div className="center">
-      <div className={`big-title ${crewWon ? 'win-crew' : 'win-impostor'}`}>
-        {crewWon ? t('crewWin') : t('impostorWin')}
-      </div>
+      <div className={`big-title ${titleClass}`}>{title}</div>
       <p className="muted">{t(reasonKey)}</p>
       <div className="gameover-crew">
         {room.players.map((p) => (
@@ -48,7 +53,10 @@ export default function GameOver({
               <Crewmate color={p.color} ghost={p.ghost} size={26} />
               <span>{p.name}</span>
               {p.role === 'impostor' && <span className="badge impostor">{lang === 'de' ? 'Verräter' : 'Impostor'}</span>}
-              {p.role === 'crew' && <span className="badge">{lang === 'de' ? 'Crew' : 'Crew'}</span>}
+              {p.role === 'jester' && <span className="badge jester">{t('roleBadgeJester')}</span>}
+              {p.role === 'crew' && p.special === 'doctor' && <span className="badge">{t('roleBadgeDoctor')}</span>}
+              {p.role === 'crew' && p.special === 'sheriff' && <span className="badge">{t('roleBadgeSheriff')}</span>}
+              {p.role === 'crew' && !p.special && <span className="badge">{lang === 'de' ? 'Crew' : 'Crew'}</span>}
             </li>
           ))}
         </ul>
