@@ -53,6 +53,9 @@ export default function Game({
   const [shootTarget, setShootTarget] = useState<string | null>(null);
   const hacked = !!room.hackUntil && room.hackUntil > Date.now();
   const hackWindowOpen = !!room.hackWindowUntil && room.hackWindowUntil > Date.now();
+  const tagCooldownLeft = room.you.tagReadyAt
+    ? Math.max(0, Math.ceil((room.you.tagReadyAt - Date.now()) / 1000))
+    : 0;
 
   useEffect(() => {
     const id = setInterval(() => setTick((x) => x + 1), 1000);
@@ -184,25 +187,43 @@ export default function Game({
             {t('lockTask')}
           </button>
           {room.you.hackCode && (
-            <p className="muted">
-              {t('hackCodeHint')} <strong style={{ fontSize: '1.4rem', letterSpacing: '0.2em' }}>{room.you.hackCode}</strong>
-            </p>
-          )}
-          {hackWindowOpen && !hacked && (
             <div className="panel center">
               <strong>{t('hackRemoteTitle')}</strong>
-              <p className="muted">{t('hackRemoteHint')}</p>
-              <button className="btn danger" style={{ fontSize: '1.2rem' }} onClick={remoteHack}>
-                {t('hackRemoteButton')}
-              </button>
+              <p className="muted">
+                {t('hackCodeHint')} <strong style={{ fontSize: '1.4rem', letterSpacing: '0.2em' }}>{room.you.hackCode}</strong>
+              </p>
+              {hacked ? null : hackWindowOpen ? (
+                <>
+                  <p className="muted">{t('hackRemoteHint')}</p>
+                  <button className="btn danger" style={{ fontSize: '1.2rem' }} onClick={remoteHack}>
+                    {t('hackRemoteButton')}
+                  </button>
+                </>
+              ) : (
+                <p className="muted">
+                  {room.nextHackWindowAt
+                    ? `${t('hackWindowIn')} ${Math.max(0, Math.ceil((room.nextHackWindowAt - Date.now()) / 1000))}s`
+                    : t('hackWindowClosed')}
+                </p>
+              )}
             </div>
           )}
           <h2>{t('tagPlayer')}</h2>
           <p className="muted">{t('tagHint')}</p>
+          {tagCooldownLeft > 0 && (
+            <p className="muted">
+              {t('tagCooldown')} <strong>{tagCooldownLeft}s</strong>
+            </p>
+          )}
           {room.players
             .filter((p) => !p.ghost && p.id !== room.you.id && p.role !== 'impostor')
             .map((p) => (
-              <button key={p.id} className="btn" onClick={() => setTagTarget(p.id)}>
+              <button
+                key={p.id}
+                className="btn"
+                disabled={tagCooldownLeft > 0}
+                onClick={() => setTagTarget(p.id)}
+              >
                 {p.name}
               </button>
             ))}

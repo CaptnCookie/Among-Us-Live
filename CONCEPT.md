@@ -18,7 +18,7 @@ Der Laptop ist **kein Spieler**, sondern Server + Leitstand:
 | Rolle | Ziel |
 |---|---|
 | **Crewmate** | Alle Aufgaben erledigen oder alle Impostor rausschmeißen |
-| **Impostor** (1+, einstellbar) | Crew durch Antippen eliminieren, bis Parität herrscht — oder die Zeit ablaufen lassen |
+| **Impostor** (1+, einstellbar) | Crew durch Antippen eliminieren (mit Kill-Abklingzeit, Standard 30 s), bis Parität herrscht — oder die Zeit ablaufen lassen |
 | **Jester** *(optional)* | Eigenes Team: gewinnt, wenn er **rausgewählt** wird — täuscht also verdächtiges Verhalten vor |
 | **Doctor** *(optional)* | Darf **einmal** pro Spiel einen Spieler schützen (Antippversuch wird blockiert) |
 | **Sheriff** *(optional)* | Darf **einmal** schießen — trifft er einen Unschuldigen, fliegt er selbst raus und die Crew verliert |
@@ -52,5 +52,6 @@ Der Laptop ist **kein Spieler**, sondern Server + Leitstand:
 
 - Monorepo: `shared` (Typen, Stationen, Aufgaben-Paket EN/DE), `server` (Express + Socket.IO, komplette Spiellogik), `client` (React/Vite, Kamera-QR-Scanner, Canvas-Minigame, Animationen)
 - Handy und Laptop verbinden sich über das lokale Netzwerk oder Internet; automatischer Rejoin per Session-Token
+- Hintergrundmusik läuft nur auf dem Host-Laptop (Leitstand), die Handys spielen nur Soundeffekte
 - Englisch + Deutsch umschaltbar, Soundeffekte + Hintergrundmusik (Meeting, Alarm, Tag, Aufgabe, Reveal)
 - 24 Unit-Tests + Smoke-Test mit 32 Checks simulieren komplette Spiele

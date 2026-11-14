@@ -10,7 +10,7 @@ function makeRoom(playerCount: number, overrides: Partial<typeof DEFAULT_SETTING
   const room = new Room(io, 'TEST');
   for (let i = 0; i < playerCount; i++) room.addPlayer(`p${i}`, `Player${i}`, false);
   room.hostId = 'p0';
-  room.settings = { ...DEFAULT_SETTINGS, ...overrides };
+  room.settings = { ...DEFAULT_SETTINGS, killCooldownSeconds: 0, ...overrides };
   return room;
 }
 
@@ -119,6 +119,24 @@ test('tagging down to parity makes impostors win immediately', () => {
   assert.equal(room.phase, 'gameover');
   assert.equal(room.winner, 'impostor');
   assert.equal(room.winReason, 'impostors_equal');
+});
+
+test('the impostor has a kill cooldown between tags', () => {
+  const room = makeRoom(5, { killCooldownSeconds: 30 });
+  room.start();
+  const impostor = impostorOf(room);
+  const crew = crewOf(room);
+
+  assert.throws(() => room.tagImpostorAction(impostor.id, crew[0].id), /TAG_COOLDOWN/, 'cooldown active at game start');
+  assert.ok(room.view(impostor.id).you.tagReadyAt! > Date.now(), 'cooldown exposed to the impostor view');
+
+  room.tagReadyAt.set(impostor.id, Date.now() - 1);
+  room.tagImpostorAction(impostor.id, crew[0].id);
+  assert.ok(room.tagReadyAt.get(impostor.id)! > Date.now(), 'cooldown restarts after a tag');
+  assert.throws(() => room.tagImpostorAction(impostor.id, crew[1].id), /TAG_COOLDOWN/);
+
+  room.confirmTag(crew[0].id);
+  assert.ok(crew[0].ghost);
 });
 
 test('a tag that does not reach parity triggers a tag meeting', () => {
@@ -262,7 +280,7 @@ test('doctor shield blocks one tag and is cleared afterwards', () => {
   } as unknown as Server;
   const room = new Room(recordingIo, 'TEST');
   for (let i = 0; i < 4; i++) room.addPlayer(`p${i}`, `Player${i}`, i === 0);
-  room.settings = { ...DEFAULT_SETTINGS, enabledSpecials: ['doctor'] };
+  room.settings = { ...DEFAULT_SETTINGS, killCooldownSeconds: 0, enabledSpecials: ['doctor'] };
   room.start();
 
   const impostor = impostorOf(room);

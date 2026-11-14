@@ -64,6 +64,8 @@ export class Room {
   hackWindowUntil: number | null = null;
   hackUntil: number | null = null;
   hackCode = '';
+  nextHackWindowAt: number | null = null;
+  tagReadyAt = new Map<string, number>();
   private timers: NodeJS.Timeout[] = [];
 
   constructor(public io: Server, code: string) {
@@ -179,6 +181,11 @@ export class Room {
     this.hackWindowUntil = null;
     this.hackUntil = null;
     this.hackCode = String(Math.floor(1000 + Math.random() * 9000));
+    this.nextHackWindowAt = null;
+    this.tagReadyAt.clear();
+    for (const p of this.players) {
+      if (p.role === 'impostor') this.tagReadyAt.set(p.id, Date.now() + this.settings.killCooldownSeconds * 1000);
+    }
     this.sessionEndsAt = Date.now() + this.settings.sessionSeconds * 1000;
     this.scheduleSessionEnd();
   }
@@ -195,10 +202,12 @@ export class Room {
 
   private scheduleHackWindow(): void {
     const delay = 40000 + Math.floor(Math.random() * 30000);
+    this.nextHackWindowAt = Date.now() + delay;
     this.timers.push(
       setTimeout(() => {
         if (this.phase !== 'playing') return;
         this.hackWindowUntil = Date.now() + HACK_WINDOW_SECONDS * 1000;
+        this.nextHackWindowAt = null;
         this.io.to(this.code).emit('hack:window', this.hackWindowUntil);
         broadcast(this.io, this);
         this.timers.push(
@@ -300,8 +309,11 @@ export class Room {
   tagImpostorAction(byId: string, targetId: string): void {
     this.assertImpostor(byId);
     if (this.phase !== 'playing') throw new Error('NOT_PLAYING');
+    const readyAt = this.tagReadyAt.get(byId) ?? 0;
+    if (Date.now() < readyAt) throw new Error('TAG_COOLDOWN');
     const target = this.players.find((p) => p.id === targetId);
     if (!target || target.ghost || target.role === 'impostor') throw new Error('INVALID_TARGET');
+    this.tagReadyAt.set(byId, Date.now() + this.settings.killCooldownSeconds * 1000);
     if (this.shieldTargetId === targetId) {
       this.shieldTargetId = null;
       this.io.to(byId).emit('tag:blocked');
@@ -362,6 +374,7 @@ export class Room {
       alarmFixStation: this.alarmFixStation,
       hackWindowUntil: this.hackWindowUntil,
       hackUntil: this.hackUntil && this.hackUntil > now ? this.hackUntil : null,
+      nextHackWindowAt: this.phase === 'playing' ? this.nextHackWindowAt : null,
     };
   }
 
@@ -379,6 +392,8 @@ export class Room {
     this.alarmFixStation = null;
     this.hackWindowUntil = null;
     this.hackUntil = null;
+    this.nextHackWindowAt = null;
+    this.tagReadyAt.clear();
     this.sessionEndsAt = null;
     this.discussionEndsAt = null;
     this.votingEndsAt = null;
@@ -515,6 +530,12 @@ export class Room {
         (this.settings[key] as number) = Math.floor(value);
       }
     }
+    if (patch.killCooldownSeconds !== undefined) {
+      const v = patch.killCooldownSeconds;
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+        this.settings.killCooldownSeconds = Math.min(300, Math.floor(v));
+      }
+    }
     if (Array.isArray(patch.enabledSpecials)) {
       const valid: readonly string[] = ['jester', 'doctor', 'sheriff'];
       this.settings.enabledSpecials = patch.enabledSpecials.filter((x) => valid.includes(x));
@@ -556,6 +577,7 @@ export class Room {
           p?.special === 'sheriff' && !p.ghost && this.phase === 'playing' && !this.sheriffShotUsed,
         shieldTargetId: p?.special === 'doctor' ? this.shieldTargetId : null,
         hackCode: isImpostor ? this.hackCode : null,
+        tagReadyAt: isImpostor ? this.tagReadyAt.get(forId) ?? null : null,
       },
       stationLabels: STATIONS.map((s) => s.label),
       taskProgress: { done: this.tasks.filter((t) => t.done).length, total: this.tasks.length },
@@ -572,6 +594,7 @@ export class Room {
       alarmFixStation: this.alarmFixStation,
       hackWindowUntil: this.hackWindowUntil,
       hackUntil: this.hackUntil && this.hackUntil > now ? this.hackUntil : null,
+      nextHackWindowAt: this.phase === 'playing' ? this.nextHackWindowAt : null,
       winner: this.winner,
       winReason: this.winReason,
       sessionEndsAt: this.phase === 'playing' ? this.sessionEndsAt : null,

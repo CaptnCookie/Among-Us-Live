@@ -79,8 +79,6 @@ export default function App() {
         setShowReveal(true);
         sound.play('reveal');
       }
-      if (view.phase === 'gameover') sound.stopMusic();
-      else sound.startMusic();
       if (view.phase === 'gameover' && prevPhase.current !== 'gameover') {
         const you = view.players.find((p) => p.id === view.you.id);
         const role = you?.role;
@@ -115,7 +113,6 @@ export default function App() {
       saveSession(null);
       setRoom(null);
       sound.stopAlarm();
-      sound.stopMusic();
     };
     const onDisconnect = () => setDisconnected(true);
     const onConnect = () => setDisconnected(false);
@@ -164,7 +161,6 @@ export default function App() {
     saveSession(null);
     setRoom(null);
     sound.stopAlarm();
-    sound.stopMusic();
   };
 
   const alarmActive = !!room?.alarmFixStation;

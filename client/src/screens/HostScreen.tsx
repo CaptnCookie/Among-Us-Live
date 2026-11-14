@@ -82,6 +82,11 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
   }, []);
 
   useEffect(() => {
+    sound.setMusicEnabled(true);
+    return () => sound.setMusicEnabled(false);
+  }, []);
+
+  useEffect(() => {
     const onUpdate = (v: HostView) => {
       setView(v);
       setSettings(v.settings);
@@ -199,6 +204,7 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
               <NumberField label={t('sessionMinutes')} value={Math.round(settings.sessionSeconds / 60)} min={1} onChange={(v) => patch('sessionSeconds', v * 60)} />
               <NumberField label={t('discussionSeconds')} value={settings.discussionSeconds} min={15} onChange={(v) => patch('discussionSeconds', v)} />
               <NumberField label={t('votingSeconds')} value={settings.votingSeconds} min={15} onChange={(v) => patch('votingSeconds', v)} />
+              <NumberField label={t('killCooldown')} value={settings.killCooldownSeconds} min={0} onChange={(v) => patch('killCooldownSeconds', v)} />
               <h2>{t('specialRoles')}</h2>
               {OPTIONAL_ROLES.map((role: OptionalRole) => (
                 <div key={role} className="row" style={{ margin: '8px 0' }}>
@@ -323,6 +329,12 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
               <p>{t('hackWindowOpenInfo')}</p>
               <div style={{ fontSize: '1.8rem', fontWeight: 900 }}>{fmt(view.hackWindowUntil! - now)}</div>
             </div>
+          )}
+
+          {!hackWindowOpen && !hacked && view.nextHackWindowAt && (
+            <p className="center muted">
+              {t('hackWindowIn')} {fmt(view.nextHackWindowAt - now)}
+            </p>
           )}
         </>
       )}

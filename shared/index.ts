@@ -47,6 +47,7 @@ export type GameSettings = {
   sessionSeconds: number;
   discussionSeconds: number;
   votingSeconds: number;
+  killCooldownSeconds: number;
   enabledSpecials: OptionalRole[];
   customTasks: string[];
 };
@@ -61,6 +62,7 @@ export type HostView = {
   alarmFixStation: string | null;
   hackWindowUntil: number | null;
   hackUntil: number | null;
+  nextHackWindowAt: number | null;
 };
 
 export type RoomView = {
@@ -81,6 +83,7 @@ export type RoomView = {
     canShoot: boolean;
     shieldTargetId: string | null;
     hackCode: string | null;
+    tagReadyAt: number | null;
   };
   stationLabels: string[];
   taskProgress: { done: number; total: number };
@@ -95,6 +98,7 @@ export type RoomView = {
   alarmFixStation: string | null;
   hackWindowUntil: number | null;
   hackUntil: number | null;
+  nextHackWindowAt: number | null;
   winner: Winner | null;
   winReason: WinReason | null;
   sessionEndsAt: number | null;
@@ -140,6 +144,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   sessionSeconds: 12 * 60,
   discussionSeconds: 120,
   votingSeconds: 45,
+  killCooldownSeconds: 30,
   enabledSpecials: [],
   customTasks: [],
 };

@@ -13,6 +13,7 @@ const MUSIC_FILE = '/sounds/music.mp3';
 
 const missing = new Set<string>();
 let muted = localStorage.getItem('aul-mute') === '1';
+let musicEnabled = false;
 let music: HTMLAudioElement | null = null;
 let alarm: HTMLAudioElement | null = null;
 
@@ -31,8 +32,13 @@ export const sound = {
     muted = !muted;
     localStorage.setItem('aul-mute', muted ? '1' : '0');
     if (muted) sound.stopMusic();
-    else sound.startMusic();
+    else if (musicEnabled) sound.startMusic();
     return muted;
+  },
+  setMusicEnabled(enabled: boolean): void {
+    musicEnabled = enabled;
+    if (!enabled) sound.stopMusic();
+    else if (!muted) sound.startMusic();
   },
   play(name: SoundName): void {
     if (muted || missing.has(name)) return;
