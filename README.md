@@ -27,21 +27,26 @@ the phones. Fully automated game flow — no moderator needed.
 
 ## Run (development)
 
+Start the **server first**, then the client (the client proxies to it):
+
 ```bash
 npm install
-npm run dev:server   # server on http://localhost:3001
-npm run dev:client   # client on http://localhost:5173 (proxies to the server)
+npm run dev:server   # 1. API + socket server on http://localhost:3001
+npm run dev:client   # 2. client on http://localhost:5173 (run in a second terminal)
 ```
 
 All players on the same network open `http://<host-ip>:5173`.
+If you see `ECONNREFUSED` proxy errors, the server is not running (yet).
 
 ## Run (production-style)
 
 ```bash
 npm install
-npm run build        # typechecks and builds the client into client/dist
-npm start            # serves client + API on http://localhost:3001
+npm start            # builds the client, then serves everything on http://localhost:3001
 ```
+
+`npm start` rebuilds the client automatically. To serve a previously built client
+without rebuilding, use `npm run start:server`.
 
 ## How to play
 
