@@ -1,10 +1,13 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 export default function MeetingBanner({ text, urgent, onDone }: { text: string; urgent: boolean; onDone: () => void }) {
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
+
   useEffect(() => {
-    const id = setTimeout(onDone, 2400);
+    const id = setTimeout(() => onDoneRef.current(), 2400);
     return () => clearTimeout(id);
-  }, [onDone]);
+  }, []);
 
   return (
     <div className="overlay meeting-banner-overlay" onClick={onDone}>

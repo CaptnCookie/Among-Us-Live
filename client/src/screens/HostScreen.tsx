@@ -116,7 +116,10 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
     if (!settings) return;
     setSettings({ ...settings, [key]: value } as typeof settings);
     socket.emit('settings:update', { [key]: value }, (res: { ok: boolean; error?: string }) => {
-      if (!res.ok) setError(t(`err_${res.error ?? ''}`) === `err_${res.error ?? ''}` ? t('err_default') : t(`err_${res.error ?? ''}`));
+      if (!res.ok) {
+        setError(t(`err_${res.error ?? ''}`) === `err_${res.error ?? ''}` ? t('err_default') : t(`err_${res.error ?? ''}`));
+        if (view) setSettings(view.settings);
+      }
     });
   };
 

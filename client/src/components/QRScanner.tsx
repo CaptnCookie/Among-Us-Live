@@ -11,6 +11,10 @@ export function QRScanner({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number>(0);
+  const onResultRef = useRef(onResult);
+  const onErrorRef = useRef(onError);
+  onResultRef.current = onResult;
+  onErrorRef.current = onError;
   const [active, setActive] = useState(false);
 
   useEffect(() => {
@@ -50,7 +54,7 @@ export function QRScanner({
               if (found.data !== lastResult || now - lastAt > 2000) {
                 lastResult = found.data;
                 lastAt = now;
-                onResult(found.data);
+                onResultRef.current(found.data);
               }
             }
           }
@@ -58,7 +62,7 @@ export function QRScanner({
         };
         rafRef.current = requestAnimationFrame(tick);
       } catch {
-        onError('Camera not available — use manual code entry.');
+        onErrorRef.current('Camera not available — use manual code entry.');
       }
     }
 
@@ -68,7 +72,7 @@ export function QRScanner({
       cancelAnimationFrame(rafRef.current);
       streamRef.current?.getTracks().forEach((track) => track.stop());
     };
-  }, [onResult, onError]);
+  }, []);
 
   return (
     <div className="scanner">

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { Server } from 'socket.io';
 import { DEFAULT_SETTINGS, HEARTBEAT_TIMEOUT_MS, LOBBY_KICK_MS, STATIONS, stationCode } from '@aul/shared';
 import { TASK_PACK } from '@aul/shared/tasks';
-import { Room } from '../src/game.js';
+import { GAME_CLOSE_MS, Room } from '../src/game.js';
 
 const io = { to: () => ({ emit: () => {} }) } as unknown as Server;
 
@@ -843,4 +843,53 @@ test('jester keeps the impostor from winning by crew parity', () => {
   room.confirmTag(jester.id);
   assert.equal(room.phase, 'gameover', 'only the jester left: impostor parity win');
   assert.equal(room.winner, 'impostor');
+});
+
+test('special roles of other players are hidden during the game', () => {
+  const room = makeRoom(5, { enabledSpecials: ['doctor', 'sheriff', 'scientist'] });
+  room.start();
+  const crew = crewOf(room);
+  const doctor = crew.find((p) => p.special === 'doctor')!;
+  const other = crew.find((p) => p.id !== doctor.id)!;
+
+  const ownView = room.view(doctor.id);
+  assert.equal(ownView.players.find((p) => p.id === doctor.id)!.special, 'doctor', 'own special stays visible');
+  assert.equal(ownView.players.find((p) => p.id === other.id)!.special, null, 'other specials are hidden');
+  assert.equal(ownView.players.find((p) => p.id === other.id)!.role, null);
+
+  const lobbyRoom = makeRoom(3);
+  lobbyRoom.addPlayer('x', 'X', false);
+  assert.equal(lobbyRoom.view('p0').players.find((p) => p.id === 'x')!.special, null, 'unset specials stay null in lobby');
+});
+
+test('lock sabotage skips already locked tasks', () => {
+  const room = makeRoom(4, { tasksPerCrew: 2 });
+  room.start();
+  const impostor = impostorOf(room);
+  room.sabotageReadyAt = Date.now() - 1;
+  room.sabotage('lock', impostor.id);
+  const firstLocked = room.tasks.filter((t) => t.lockedUntil && t.lockedUntil > Date.now());
+  assert.equal(firstLocked.length, 1);
+
+  room.sabotageReadyAt = Date.now() - 1;
+  room.sabotage('lock', impostor.id);
+  const locked = room.tasks.filter((t) => t.lockedUntil && t.lockedUntil > Date.now());
+  assert.equal(locked.length, 2, 'second lock must hit a different, unlocked task');
+});
+
+test('room signals empty once every player has been gone too long', () => {
+  const room = makeRoom(3);
+  let empties = 0;
+  room.onEmpty = () => empties++;
+  room.start();
+  const now = Date.now();
+  for (const p of room.players) {
+    p.connected = false;
+    p.disconnectedAt = now - GAME_CLOSE_MS - 1;
+  }
+  room.sweep();
+  assert.equal(empties, 1, 'onEmpty fires after the game grace period');
+
+  room.sweep();
+  assert.equal(empties, 1, 'onEmpty does not fire twice for the same state');
 });

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Crewmate from './Crewmate';
 
 export default function Ejection({
@@ -14,15 +14,17 @@ export default function Ejection({
 }) {
   const [shown, setShown] = useState(0);
   const full = `${name} ${text}`.toUpperCase();
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
 
   useEffect(() => {
     const type = setInterval(() => setShown((n) => n + 1), 70);
-    const done = setTimeout(onDone, 4200);
+    const done = setTimeout(() => onDoneRef.current(), 4200);
     return () => {
       clearInterval(type);
       clearTimeout(done);
     };
-  }, [onDone]);
+  }, []);
 
   return (
     <div className="overlay eject" onClick={onDone}>

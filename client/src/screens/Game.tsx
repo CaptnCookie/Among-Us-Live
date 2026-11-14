@@ -276,7 +276,7 @@ export default function Game({
                 </p>
               )}
               {room.players
-                .filter((p) => !p.ghost && p.id !== room.you.id && p.role !== 'impostor')
+                .filter((p) => !p.ghost && p.connected && p.id !== room.you.id && p.role !== 'impostor')
                 .map((p) => (
                   <button
                     key={p.id}

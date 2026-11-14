@@ -23,6 +23,7 @@ import { randomUUID } from 'node:crypto';
 import type { Server, Socket } from 'socket.io';
 
 const LOCK_SECONDS = 60;
+export const GAME_CLOSE_MS = 300_000;
 const HACK_SECONDS = 30;
 const HACK_WINDOW_SECONDS = 12;
 const SABOTAGE_COOLDOWN_SECONDS = 20;
@@ -80,11 +81,11 @@ export class Room {
   onEmpty: (() => void) | null = null;
   private timers: NodeJS.Timeout[] = [];
   private sweeper: NodeJS.Timeout;
+  private closeSignaled = false;
 
   constructor(public io: Server, code: string) {
     this.code = code;
     this.sweeper = setInterval(() => this.sweep(), 5000);
-    this.sweeper.unref();
   }
 
   addPlayer(id: string, name: string, isHost: boolean): string {
@@ -152,6 +153,7 @@ export class Room {
     if (!p.connected) {
       p.connected = true;
       p.disconnectedAt = null;
+      this.closeSignaled = false;
       return true;
     }
     return false;
@@ -176,9 +178,15 @@ export class Room {
         changed = true;
       }
     }
-    if (changed) {
-      broadcast(this.io, this);
-      if (this.players.length === 0) this.onEmpty?.();
+    if (changed) broadcast(this.io, this);
+    const allGone =
+      this.players.length === 0 ||
+      (this.phase !== 'lobby' &&
+        this.players.every((p) => !p.connected) &&
+        now - Math.max(...this.players.map((p) => p.disconnectedAt ?? now)) >= GAME_CLOSE_MS);
+    if (allGone && !this.closeSignaled) {
+      this.closeSignaled = true;
+      this.onEmpty?.();
     }
   }
 
@@ -493,7 +501,8 @@ export class Room {
       this.alarmFixStation = STATIONS[Math.floor(Math.random() * STATIONS.length)].id;
       this.io.to(this.code).emit('alarm', this.alarmFixStation);
     } else if (type === 'lock') {
-      const open = shuffle(this.remainingTasks());
+      const now = Date.now();
+      const open = shuffle(this.remainingTasks().filter((t) => !t.lockedUntil || t.lockedUntil <= now));
       const task = open[0];
       if (!task) throw new Error('NO_OPEN_TASK');
       task.lockedUntil = Date.now() + LOCK_SECONDS * 1000;
@@ -820,6 +829,7 @@ export class Room {
           this.phase === 'lobby' || this.phase === 'gameover' || x.id === forId || (isImpostor && x.role === 'impostor')
             ? x.role
             : null,
+        special: this.phase === 'lobby' || this.phase === 'gameover' || x.id === forId ? x.special : null,
       })),
       hostId: this.hostId,
       settings: this.settings,
@@ -1170,7 +1180,6 @@ export function registerGameHandlers(io: Server): void {
         socket.leave(room.code);
         room.removePlayer(socket.id);
         broadcast(io, room);
-        manager.closeIfEmpty(room.code);
       }
       const hostRoom = manager.get(socket.data.hostCode ?? '');
       if (hostRoom) manager.closeIfEmpty(hostRoom.code);
@@ -1184,7 +1193,6 @@ export function registerGameHandlers(io: Server): void {
       if (room) {
         room.markDisconnected(socket.id);
         broadcast(io, room);
-        if (room.phase !== 'lobby') manager.closeIfEmpty(room.code);
       }
       const hostRoom = manager.get(socket.data.hostCode ?? '');
       if (hostRoom) manager.closeIfEmpty(hostRoom.code);

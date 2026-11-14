@@ -132,7 +132,18 @@ export default function App() {
       sound.stopAlarm();
     };
     const onDisconnect = () => setDisconnected(true);
-    const onConnect = () => setDisconnected(false);
+    const onConnect = () => {
+      setDisconnected(false);
+      const saved = loadSession();
+      if (saved?.token) {
+        socket.emit('room:resume', saved.token, (res: { ok: boolean }) => {
+          if (!res.ok) {
+            saveSession(null);
+            setRoom(null);
+          }
+        });
+      }
+    };
     socket.on('room:update', onUpdate);
     socket.on('alarm', onAlarm);
     socket.on('room:close', onClose);

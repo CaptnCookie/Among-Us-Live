@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import Crewmate from './Crewmate';
 
 export default function RoleReveal({
@@ -14,10 +14,13 @@ export default function RoleReveal({
   goal: string;
   onDone: () => void;
 }) {
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
+
   useEffect(() => {
-    const id = setTimeout(onDone, 4500);
+    const id = setTimeout(() => onDoneRef.current(), 4500);
     return () => clearTimeout(id);
-  }, [onDone]);
+  }, []);
 
   return (
     <div className={`overlay reveal ${isImpostor ? 'reveal-impostor' : 'reveal-crew'}`} onClick={onDone}>
