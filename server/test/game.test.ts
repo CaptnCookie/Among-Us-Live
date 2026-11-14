@@ -877,6 +877,20 @@ test('lock sabotage skips already locked tasks', () => {
   assert.equal(locked.length, 2, 'second lock must hit a different, unlocked task');
 });
 
+test('orphaned common task copies are dropped instead of duplicated onto other crew', () => {
+  const room = makeRoom(4, { commonTasks: 1, tasksPerCrew: 1 });
+  room.start();
+  const victim = crewOf(room)[0];
+  victim.connected = false;
+  victim.disconnectedAt = Date.now() - 61000;
+  room.reassignOrphanTasks();
+  assert.equal(room.tasks.filter((t) => t.assignedTo === victim.id).length, 0, 'gone player keeps no tasks');
+  for (const other of crewOf(room).filter((p) => p.id !== victim.id)) {
+    const commons = room.tasks.filter((t) => t.common && t.assignedTo === other.id);
+    assert.equal(commons.length, 1, 'no duplicate common task copies');
+  }
+});
+
 test('guard records station visits and can view the log once per game', () => {
   const room = makeRoom(4, { enabledSpecials: ['guard'] });
   room.start();

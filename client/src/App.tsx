@@ -85,6 +85,12 @@ export default function App() {
   useEffect(() => {
     const onAlarm = () => sound.startAlarm();
     const onUpdate = (view: RoomView) => {
+      if (view.yourToken) {
+        const current = loadSession();
+        if (!current || current.token !== view.yourToken) {
+          saveSession({ code: view.code, token: view.yourToken });
+        }
+      }
       if (!hydrated.current) {
         hydrated.current = true;
         prevPhase.current = view.phase;
@@ -92,12 +98,6 @@ export default function App() {
         prevMeeting.current = view.phase === 'meeting';
         setRoom(view);
         return;
-      }
-      if (view.yourToken) {
-        const current = loadSession();
-        if (!current || current.token !== view.yourToken) {
-          saveSession({ code: view.code, token: view.yourToken });
-        }
       }
       if (prevPhase.current === 'lobby' && view.phase === 'playing') {
         setShowReveal(true);

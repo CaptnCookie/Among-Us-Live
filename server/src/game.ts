@@ -385,9 +385,14 @@ export class Room {
     const receivers = this.players.filter((p) => p.connected && p.role === 'crew');
     if (receivers.length === 0) return;
     let r = 0;
+    const drop = new Set<Task>();
     for (const g of gone) {
       for (const task of this.tasks) {
         if (task.done || task.fake) continue;
+        if (task.common) {
+          if (task.assignedTo === g.id) drop.add(task);
+          continue;
+        }
         if (task.assignedTo === g.id) {
           if (task.coop && task.partnerId) {
             const pool = receivers.filter((x) => x.id !== task.partnerId);
@@ -419,6 +424,7 @@ export class Room {
         }
       }
     }
+    if (drop.size > 0) this.tasks = this.tasks.filter((t) => !drop.has(t));
   }
 
   clearTimers(): void {
@@ -676,6 +682,7 @@ export class Room {
     this.sheriffShotUsed = true;
     if (target.role === 'impostor') {
       target.ghost = true;
+      this.corpses.push({ playerId: target.id, stationId: target.lastStationId ?? null });
       if (this.aliveImpostors().length === 0) {
         this.finish('crew', 'shot');
         return;
@@ -685,6 +692,7 @@ export class Room {
       return;
     }
     sheriff.ghost = true;
+    this.corpses.push({ playerId: sheriff.id, stationId: sheriff.lastStationId ?? null });
     if (this.checkWin()) return;
     this.meetingReason = 'tag';
     this.beginDiscussion();
