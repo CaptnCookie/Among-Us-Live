@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import os from 'node:os';
 import express from 'express';
 import { Server } from 'socket.io';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +22,30 @@ const buildHint = `
     <p><b>Production:</b> stop this server and run <code>npm run build</code>, then <code>npm start</code>.</p>
   </div>
 </div>`;
+
+function lanAddresses(): string[] {
+  const score = (addr: string): number => {
+    if (addr.startsWith('192.168.')) return 3;
+    if (addr.startsWith('10.')) return 2;
+    if (addr.startsWith('172.')) {
+      const second = Number(addr.split('.')[1]);
+      if (second >= 16 && second <= 31) return 1;
+    }
+    return 0;
+  };
+  const out: string[] = [];
+  for (const infos of Object.values(os.networkInterfaces())) {
+    for (const info of infos ?? []) {
+      if (info.family !== 'IPv4' || info.internal) continue;
+      out.push(info.address);
+    }
+  }
+  return out.sort((a, b) => score(b) - score(a));
+}
+
+app.get('/api/lan', (_req, res) => {
+  res.json({ port: Number(process.env.PORT ?? 3001), addresses: lanAddresses() });
+});
 
 app.get('*', (_req, res) => {
   res.sendFile(distIndex, (err) => {
@@ -51,4 +76,12 @@ httpServer.on('error', (err: NodeJS.ErrnoException) => {
 });
 httpServer.listen(PORT, () => {
   console.log(`among-us-live server listening on http://0.0.0.0:${PORT}`);
+  const addresses = lanAddresses();
+  if (addresses.length > 0) {
+    for (const address of addresses) {
+      console.log(`  phones join via:  http://${address}:${PORT}`);
+    }
+  } else {
+    console.log('  no LAN network interface found \u2014 phones on the same Wi-Fi cannot reach this server.');
+  }
 });

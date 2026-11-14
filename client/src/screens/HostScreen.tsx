@@ -38,6 +38,16 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
   const [shooting, setShooting] = useState(false);
   const [joinQr, setJoinQr] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [lanUrl, setLanUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/lan')
+      .then((res) => res.json())
+      .then((data: { port: number; addresses: string[] }) => {
+        if (data.addresses?.length > 0) setLanUrl(`http://${data.addresses[0]}:${data.port}`);
+      })
+      .catch(() => {});
+  }, []);
   const [settings, setSettings] = useState(view?.settings ?? null);
   const [newTask, setNewTask] = useState('');
 
@@ -129,11 +139,11 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
 
   useEffect(() => {
     if (!view) return setJoinQr(null);
-    const url = `${window.location.origin}/?room=${view.code}`;
+    const url = `${lanUrl ?? window.location.origin}/?room=${view.code}`;
     QRCode.toDataURL(url, { width: 200, margin: 1 })
       .then(setJoinQr)
       .catch(() => setJoinQr(null));
-  }, [view?.code]);
+  }, [view?.code, lanUrl]);
 
   const patch = (key: string, value: number | OptionalRole[] | string[]) => {
     if (!settings) return;
@@ -222,6 +232,11 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
               <div className="join-qr">
                 <img src={joinQr} alt={t('scanToJoin')} width={200} height={200} />
                 <p className="muted">{t('scanToJoin')}</p>
+                {lanUrl && (
+                  <p className="muted" style={{ fontSize: '0.9rem' }}>
+                    {lanUrl}/?room={view.code}
+                  </p>
+                )}
               </div>
             )}
             <p className="muted">{t('hostStartHint')}</p>
