@@ -3,6 +3,7 @@ import type { Lang, RoomView } from '@aul/shared';
 import { LOBBY_KICK_MS } from '@aul/shared';
 import QRCode from 'qrcode';
 import Crewmate from '../components/Crewmate';
+import { copyText } from '../clipboard';
 
 type T = (key: string) => string;
 
@@ -57,13 +58,9 @@ export default function Lobby({
           className="btn ghostbtn"
           style={{ width: 'auto', padding: '8px 14px', marginBottom: 12 }}
           onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(room.code);
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1500);
-            } catch {
-              setCopied(false);
-            }
+            const ok = await copyText(room.code);
+            setCopied(ok);
+            if (ok) setTimeout(() => setCopied(false), 1500);
           }}
         >
           {copied ? `✓ ${t('copied')}` : t('copyCode')}

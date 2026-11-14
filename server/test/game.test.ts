@@ -1022,3 +1022,77 @@ test('lobby sweep removes kicked players and invalidates their session tokens', 
   assert.ok(!room.players.some((p) => p.id === ghost.id), 'kicked after the lobby timeout');
   assert.equal(room.resumeByToken(token, 'new'), null, 'kicked player token is invalidated');
 });
+
+test('a failed sabotage does not consume the sabotage cooldown', () => {
+  const room = makeRoom(3);
+  room.start();
+  const impostor = impostorOf(room);
+
+  room.sabotage('alarm', impostor.id);
+  room.sabotageReadyAt = 0;
+  assert.throws(() => room.sabotage('alarm', impostor.id), /ALARM_ACTIVE/);
+  assert.equal(room.sabotageReadyAt, 0, 'a blocked alarm sabotage burns no cooldown');
+  room.fixAlarm(impostor.id, stationCode(room.alarmFixStation!));
+
+  room.sabotage('lock', impostor.id);
+  assert.ok(room.sabotageReadyAt > Date.now(), 'a successful lock sets the cooldown');
+  room.tasks.forEach((t) => { t.lockedUntil = null; });
+  room.tasks.forEach((t) => { if (!t.fake) t.done = true; });
+  room.sabotageReadyAt = 0;
+  assert.throws(() => room.sabotage('lock', impostor.id), /NO_OPEN_TASK/);
+  assert.equal(room.sabotageReadyAt, 0, 'a failed lock sabotage burns no cooldown');
+});
+
+test('resuming with a token remaps votes, pending tags and one-shot counters to the new socket id', () => {
+  const room = makeRoom(5, { enabledSpecials: ['sheriff'] });
+  room.start();
+  const impostor = impostorOf(room);
+  const crew = crewOf(room)[0];
+  const crewToken = room.tokenFor(crew.id)!;
+
+  room.tagReadyAt.set(impostor.id, Date.now() - 1);
+  room.tagImpostorAction(impostor.id, crew.id);
+  const oldCrewId = crew.id;
+  assert.ok(room.pendingTags.has(oldCrewId));
+
+  const newId = 'crew-new-socket';
+  room.resumeByToken(crewToken, newId);
+  assert.ok(room.pendingTags.has(newId), 'pending tag follows the new socket id');
+  assert.ok(!room.pendingTags.has(oldCrewId));
+  room.confirmTag(newId);
+  assert.ok(room.players.find((p) => p.id === newId)!.ghost, 'tagged player can confirm after resume');
+
+  const room2 = makeRoom(5);
+  room2.start();
+  const imp2 = impostorOf(room2);
+  const crew2 = crewOf(room2)[0];
+  const crew2Token = room2.tokenFor(crew2.id)!;
+  room2.phase = 'voting';
+  room2.castVote(crew2.id, imp2.id);
+  const oldCrew2Id = crew2.id;
+  room2.resumeByToken(crew2Token, 'crew2-new');
+  assert.ok(room2.votes.has('crew2-new'), 'vote follows the new socket id');
+  assert.ok(!room2.votes.has(oldCrew2Id), 'old vote entry is removed');
+  assert.equal(room2.votes.get('crew2-new'), imp2.id);
+  assert.throws(() => room2.castVote('crew2-new', null), /ALREADY_VOTED/, 'no double vote after resume');
+});
+
+test('a lobby-kicked player is told the room is gone instead of a frozen screen', () => {
+  const events: Array<{ to: string; event: string }> = [];
+  const recordingIo = {
+    to: (target: string) => ({
+      emit: (event: string) => {
+        events.push({ to: target, event });
+      },
+    }),
+  } as unknown as Server;
+  const room = track(new Room(recordingIo, 'TEST'));
+  room.addPlayer('p0', 'P0', false);
+  const token = room.addPlayer('p1', 'Late', false);
+  room.markDisconnected('p1');
+  room.players.find((p) => p.id === 'p1')!.disconnectedAt = Date.now() - LOBBY_KICK_MS - 1;
+  room.sweep();
+  assert.ok(!room.players.some((p) => p.id === 'p1'));
+  assert.ok(events.some((e) => e.to === 'p1' && e.event === 'room:close'), 'kicked socket receives room:close');
+  assert.equal(room.resumeByToken(token, 'new'), null);
+});

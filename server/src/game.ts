@@ -110,13 +110,44 @@ export class Room {
     return null;
   }
 
+  private rekeyPlayer(oldId: string, newId: string): void {
+    if (this.votes.has(oldId)) {
+      this.votes.set(newId, this.votes.get(oldId)!);
+      this.votes.delete(oldId);
+    }
+    if (this.pendingTags.has(oldId)) {
+      this.pendingTags.set(newId, this.pendingTags.get(oldId)!);
+      this.pendingTags.delete(oldId);
+    }
+    for (const [target, by] of [...this.pendingTags]) {
+      if (by === oldId) this.pendingTags.set(target, newId);
+    }
+    if (this.tagReadyAt.has(oldId)) {
+      this.tagReadyAt.set(newId, this.tagReadyAt.get(oldId)!);
+      this.tagReadyAt.delete(oldId);
+    }
+    if (this.emergencyUsed.has(oldId)) {
+      this.emergencyUsed.add(newId);
+      this.emergencyUsed.delete(oldId);
+    }
+    if (this.revealedGhosts.has(oldId)) {
+      this.revealedGhosts.add(newId);
+      this.revealedGhosts.delete(oldId);
+    }
+    if (this.shieldTargetId === oldId) this.shieldTargetId = newId;
+    for (const v of this.visits) if (v.playerId === oldId) v.playerId = newId;
+    for (const c of this.corpses) if (c.playerId === oldId) c.playerId = newId;
+  }
+
   resumeByToken(token: string, newId: string): PlayerState | null {
     const p = this.tokens.get(token);
     if (!p) return null;
+    const oldId = p.id;
     p.id = newId;
     p.connected = true;
     p.disconnectedAt = null;
     p.lastSeen = Date.now();
+    if (oldId !== newId) this.rekeyPlayer(oldId, newId);
     return p;
   }
 
@@ -124,10 +155,12 @@ export class Room {
     const p = this.players.find((x) => x.name.toLowerCase() === name.toLowerCase());
     if (!p) throw new Error('PLAYER_NOT_FOUND');
     if (p.connected && p.id !== newId) throw new Error('NAME_TAKEN');
+    const oldId = p.id;
     p.id = newId;
     p.connected = true;
     p.disconnectedAt = null;
     p.lastSeen = Date.now();
+    if (oldId !== newId) this.rekeyPlayer(oldId, newId);
   }
 
   removePlayer(id: string): void {
@@ -184,6 +217,7 @@ export class Room {
         }
         this.players = kept;
         changed = true;
+        for (const id of removedIds) this.io.to(id).emit('room:close');
       }
     }
     if (changed) broadcast(this.io, this);
@@ -541,9 +575,9 @@ export class Room {
     this.assertImpostor(byId);
     if (this.phase !== 'playing') throw new Error('NOT_PLAYING');
     if (Date.now() < this.sabotageReadyAt) throw new Error('SABOTAGE_COOLDOWN');
-    this.sabotageReadyAt = Date.now() + SABOTAGE_COOLDOWN_SECONDS * 1000;
     if (type === 'alarm') {
       if (this.alarmFixStation) throw new Error('ALARM_ACTIVE');
+      this.sabotageReadyAt = Date.now() + SABOTAGE_COOLDOWN_SECONDS * 1000;
       this.alarmFixStation = STATIONS[Math.floor(Math.random() * STATIONS.length)].id;
       this.io.to(this.code).emit('alarm', this.alarmFixStation);
     } else if (type === 'lock') {
@@ -551,6 +585,7 @@ export class Room {
       const open = shuffle(this.remainingTasks().filter((t) => !t.lockedUntil || t.lockedUntil <= now));
       const task = open[0];
       if (!task) throw new Error('NO_OPEN_TASK');
+      this.sabotageReadyAt = Date.now() + SABOTAGE_COOLDOWN_SECONDS * 1000;
       task.lockedUntil = Date.now() + LOCK_SECONDS * 1000;
     }
   }

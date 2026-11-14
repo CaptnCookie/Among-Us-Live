@@ -106,10 +106,15 @@ export default function Game({
   }, [notify, t]);
 
   const complete = (task: Task, code: string) => {
-    socket.emit('task:complete', task.id, code, (res: { ok: boolean; error?: string }) => {
-      if (res.ok) {
-        notify(openTasks.length <= 1 ? t('allDone') : t('taskDone'));
-        sound.play('task');
+    socket.emit('task:complete', task.id, code, (res: { ok: boolean; data?: RoomView; error?: string }) => {
+      if (res.ok && res.data) {
+        const updated = res.data.you.tasks.find((x) => x.id === task.id);
+        if (updated?.done) {
+          notify(openTasks.length <= 1 ? t('allDone') : t('taskDone'));
+          sound.play('task');
+        } else {
+          notify(t('coopWaiting'));
+        }
         setScanningTask(null);
       } else {
         const key = `err_${res.error ?? ''}`;
@@ -150,8 +155,12 @@ export default function Game({
 
   const sendTag = () => {
     if (!tagTarget) return;
-    socket.emit('tag:player', tagTarget, (res: { ok: boolean }) => {
+    socket.emit('tag:player', tagTarget, (res: { ok: boolean; error?: string }) => {
       if (res.ok) notify(t('tagHint'));
+      else {
+        const key = `err_${res.error ?? ''}`;
+        notify(t(key) === key ? t('err_default') : t(key));
+      }
       setTagTarget(null);
     });
   };

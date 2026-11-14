@@ -6,6 +6,7 @@ import { socket } from '../socket';
 import Crewmate from '../components/Crewmate';
 import SpaceShooter from '../components/SpaceShooter';
 import { sound } from '../sound';
+import { copyText } from '../clipboard';
 
 type T = (key: string) => string;
 
@@ -217,13 +218,9 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
               className="btn ghostbtn"
               style={{ width: 'auto', padding: '8px 14px', marginBottom: 12 }}
               onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(view.code);
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 1500);
-                } catch {
-                  setCopied(false);
-                }
+                const ok = await copyText(view.code);
+                setCopied(ok);
+                if (ok) setTimeout(() => setCopied(false), 1500);
               }}
             >
               {copied ? `✓ ${t('copied')}` : t('copyCode')}
