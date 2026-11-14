@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import type { Server } from 'socket.io';
 import { DEFAULT_SETTINGS, HEARTBEAT_TIMEOUT_MS, LOBBY_KICK_MS, STATIONS, stationCode } from '@aul/shared';
 import { TASK_PACK } from '@aul/shared/tasks';
@@ -7,8 +7,17 @@ import { GAME_CLOSE_MS, GameManager, Room } from '../src/game.js';
 
 const io = { to: () => ({ emit: () => {} }) } as unknown as Server;
 
+const openRooms: Room[] = [];
+const track = <T extends Room>(room: T): T => {
+  openRooms.push(room);
+  return room;
+};
+after(() => {
+  for (const room of openRooms) room.close();
+});
+
 function makeRoom(playerCount: number, overrides: Partial<typeof DEFAULT_SETTINGS> = {}): Room {
-  const room = new Room(io, 'TEST');
+  const room = track(new Room(io, 'TEST'));
   for (let i = 0; i < playerCount; i++) room.addPlayer(`p${i}`, `Player${i}`, false);
   room.hostId = 'p0';
   room.settings = { ...DEFAULT_SETTINGS, killCooldownSeconds: 0, coopTasks: 0, commonTasks: 0, ...overrides };
@@ -283,7 +292,7 @@ test('doctor shield blocks one tag and is cleared afterwards', () => {
       },
     }),
   } as unknown as Server;
-  const room = new Room(recordingIo, 'TEST');
+  const room = track(new Room(recordingIo, 'TEST'));
   for (let i = 0; i < 4; i++) room.addPlayer(`p${i}`, `Player${i}`, i === 0);
   room.settings = { ...DEFAULT_SETTINGS, killCooldownSeconds: 0, enabledSpecials: ['doctor'] };
   room.start();
@@ -909,7 +918,7 @@ test('guard records station visits and can view the log once per game', () => {
 });
 
 test('a freshly created empty room survives sweeps until the close grace period', () => {
-  const room = new Room(io, 'GRACE');
+  const room = track(new Room(io, 'GRACE'));
   let empties = 0;
   room.onEmpty = () => empties++;
   room.sweep();
@@ -921,7 +930,7 @@ test('a freshly created empty room survives sweeps until the close grace period'
 });
 
 test('a joined player resets the empty-room grace timer', () => {
-  const room = new Room(io, 'GRACE2');
+  const room = track(new Room(io, 'GRACE2'));
   let empties = 0;
   room.onEmpty = () => empties++;
   room.sweep();
@@ -951,13 +960,13 @@ test('room signals empty once every player has been gone too long', () => {
 
 test('disconnected players keep the room alive; only truly empty rooms are destroyed', () => {
   const manager = new GameManager(io as unknown as Server);
-  const room = manager.create();
+  const room = track(manager.create());
   room.addPlayer('p0', 'P0', false);
   room.markDisconnected('p0');
   manager.closeIfEmpty(room.code);
   assert.ok(manager.get(room.code), 'a seated but disconnected player keeps the room alive');
 
-  const room2 = manager.create();
+  const room2 = track(manager.create());
   const token2 = room2.addPlayer('p0', 'P0', false);
   room2.players = [];
   manager.closeIfEmpty(room2.code);

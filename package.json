@@ -15,6 +15,6 @@
     "start": "npm run build && npm run start -w server",
     "start:server": "npm run start -w server",
     "smoke": "node server/scripts/smoke.mjs",
-    "test": "node --import tsx --test --test-force-exit server/test/game.test.ts"
+    "test": "node --import tsx --test server/test/game.test.ts"
   }
 }
