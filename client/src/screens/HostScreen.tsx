@@ -37,6 +37,7 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
   const [now, setNow] = useState(Date.now());
   const [shooting, setShooting] = useState(false);
   const [joinQr, setJoinQr] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const [settings, setSettings] = useState(view?.settings ?? null);
   const [newTask, setNewTask] = useState('');
 
@@ -202,6 +203,21 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
           <div className="panel center">
             <p className="muted">{t('shareCode')}</p>
             <div className="code-big">{view.code}</div>
+            <button
+              className="btn ghostbtn"
+              style={{ width: 'auto', padding: '8px 14px', marginBottom: 12 }}
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(view.code);
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 1500);
+                } catch {
+                  setCopied(false);
+                }
+              }}
+            >
+              {copied ? `✓ ${t('copied')}` : t('copyCode')}
+            </button>
             {joinQr && (
               <div className="join-qr">
                 <img src={joinQr} alt={t('scanToJoin')} width={200} height={200} />
@@ -358,6 +374,10 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
 
       <h2>
         {t('players')} ({alive.length})
+        <span className="muted" style={{ fontSize: '1rem', fontWeight: 400 }}>
+          {' \u2014 '}
+          {t('aliveGhosts').replace('{a}', String(alive.length)).replace('{g}', String(ghosts.length))}
+        </span>
       </h2>
       <ul className="player-list panel">
         {alive.map((p) => (

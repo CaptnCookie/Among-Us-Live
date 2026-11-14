@@ -108,7 +108,7 @@ export default function Game({
   const complete = (task: Task, code: string) => {
     socket.emit('task:complete', task.id, code, (res: { ok: boolean; error?: string }) => {
       if (res.ok) {
-        notify(t('allDone'));
+        notify(openTasks.length <= 1 ? t('allDone') : t('taskDone'));
         sound.play('task');
         setScanningTask(null);
       } else {

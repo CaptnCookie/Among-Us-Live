@@ -20,6 +20,7 @@ export default function Lobby({
   onLeave: () => void;
 }) {
   const [joinQr, setJoinQr] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const anyOffline = room.players.some((p) => !p.connected);
   const [, tick] = useState(0);
 
@@ -52,6 +53,21 @@ export default function Lobby({
       <div className="panel center">
         <p className="muted">{t('shareCode')}</p>
         <div className="code-big">{room.code}</div>
+        <button
+          className="btn ghostbtn"
+          style={{ width: 'auto', padding: '8px 14px', marginBottom: 12 }}
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(room.code);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            } catch {
+              setCopied(false);
+            }
+          }}
+        >
+          {copied ? `✓ ${t('copied')}` : t('copyCode')}
+        </button>
         {joinQr && (
           <div className="join-qr">
             <img src={joinQr} alt={t('scanToJoin')} width={160} height={160} />

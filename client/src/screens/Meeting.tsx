@@ -72,6 +72,17 @@ export default function Meeting({
           ) : (
             <p>{t('noEjection')}</p>
           )}
+          {lastResult.tally.length > 0 && (
+            <ul className="player-list" style={{ textAlign: 'left' }}>
+              {lastResult.tally.map((entry) => (
+                <li key={entry.playerId ?? 'skip'}>
+                  <span>{entry.playerId ? room.players.find((p) => p.id === entry.playerId)?.name ?? '?' : t('tallySkip')}</span>
+                  <div className="spacer" />
+                  <strong>{entry.count}</strong>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 
