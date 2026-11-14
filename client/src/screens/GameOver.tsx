@@ -52,7 +52,7 @@ export default function GameOver({
               {p.role === 'crew' && p.special === 'doctor' && <span className="badge">{t('roleBadgeDoctor')}</span>}
               {p.role === 'crew' && p.special === 'sheriff' && <span className="badge">{t('roleBadgeSheriff')}</span>}
               {p.role === 'crew' && p.special === 'scientist' && <span className="badge">{t('roleBadgeScientist')}</span>}
-              {p.role === 'crew' && !p.special && <span className="badge">{lang === 'de' ? 'Crew' : 'Crew'}</span>}
+              {p.role === 'crew' && !p.special && <span className="badge">Crew</span>}
             </li>
           ))}
         </ul>

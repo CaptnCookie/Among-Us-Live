@@ -45,6 +45,7 @@ export default function App() {
   const prevPhase = useRef<string>('lobby');
   const prevVoteResult = useRef<string | null>(null);
   const prevMeeting = useRef<boolean>(false);
+  const hydrated = useRef(false);
 
   const t = useMemo(() => makeT(lang), [lang]);
 
@@ -84,6 +85,14 @@ export default function App() {
   useEffect(() => {
     const onAlarm = () => sound.startAlarm();
     const onUpdate = (view: RoomView) => {
+      if (!hydrated.current) {
+        hydrated.current = true;
+        prevPhase.current = view.phase;
+        prevVoteResult.current = view.voteResult?.ejected ?? null;
+        prevMeeting.current = view.phase === 'meeting';
+        setRoom(view);
+        return;
+      }
       if (view.yourToken) {
         const current = loadSession();
         if (!current || current.token !== view.yourToken) {

@@ -354,18 +354,19 @@ export class Room {
     this.nextHackWindowAt = Date.now() + delay;
     this.timers.push(
       setTimeout(() => {
-        if (this.phase !== 'playing') return;
-        this.hackWindowUntil = Date.now() + HACK_WINDOW_SECONDS * 1000;
-        this.nextHackWindowAt = null;
-        this.io.to(this.code).emit('hack:window', this.hackWindowUntil);
-        broadcast(this.io, this);
+        if (this.phase === 'playing') {
+          this.hackWindowUntil = Date.now() + HACK_WINDOW_SECONDS * 1000;
+          this.nextHackWindowAt = null;
+          this.io.to(this.code).emit('hack:window', this.hackWindowUntil);
+          broadcast(this.io, this);
+        }
         this.timers.push(
           setTimeout(() => {
             if (this.hackWindowUntil && Date.now() >= this.hackWindowUntil) {
               this.hackWindowUntil = null;
               broadcast(this.io, this);
             }
-            if (this.phase === 'playing') this.scheduleHackWindow();
+            this.scheduleHackWindow();
           }, HACK_WINDOW_SECONDS * 1000 + 100),
         );
       }, delay),
