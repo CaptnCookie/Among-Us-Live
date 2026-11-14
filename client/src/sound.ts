@@ -16,6 +16,21 @@ let muted = localStorage.getItem('aul-mute') === '1';
 let musicEnabled = false;
 let music: HTMLAudioElement | null = null;
 let alarm: HTMLAudioElement | null = null;
+let gestureHooked = false;
+
+function hookAutoplayGesture(): void {
+  if (gestureHooked) return;
+  gestureHooked = true;
+  const kick = () => {
+    if (musicEnabled && !muted && (!music || music.paused)) sound.startMusic();
+    if (music && !music.paused) {
+      window.removeEventListener('pointerdown', kick);
+      window.removeEventListener('keydown', kick);
+    }
+  };
+  window.addEventListener('pointerdown', kick);
+  window.addEventListener('keydown', kick);
+}
 
 function audioFor(name: SoundName): HTMLAudioElement | null {
   if (missing.has(name)) return null;
@@ -37,8 +52,12 @@ export const sound = {
   },
   setMusicEnabled(enabled: boolean): void {
     musicEnabled = enabled;
-    if (!enabled) sound.stopMusic();
-    else if (!muted) sound.startMusic();
+    if (!enabled) {
+      sound.stopMusic();
+      return;
+    }
+    if (!muted) sound.startMusic();
+    hookAutoplayGesture();
   },
   play(name: SoundName): void {
     if (muted || missing.has(name)) return;
