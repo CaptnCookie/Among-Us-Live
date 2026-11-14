@@ -401,7 +401,16 @@ export default function Game({
       )}
 
       {!room.you.ghost && room.phase === 'playing' && (
-        <div style={{ position: 'fixed', bottom: 12, left: 12, right: 12, maxWidth: 528, margin: '0 auto' }}>
+        <div
+          style={{
+            position: 'fixed',
+            bottom: 'max(12px, env(safe-area-inset-bottom))',
+            left: 12,
+            right: 12,
+            maxWidth: 528,
+            margin: '0 auto',
+          }}
+        >
           <div className="row">
             <button className="btn danger" style={{ margin: 0 }} onClick={() => setReporting(true)}>
               {t('report')}

@@ -82,7 +82,7 @@ export default function QrSheet({ lang, setLang }: { lang: Lang; setLang: (l: La
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 16 }}>
+      <div className="qr-grid">
         {cells.map((cell) => (
           <div key={cell.label} className="panel qr-cell">
             <div className="qr-label" style={{ fontSize: '2rem', fontWeight: 900, textAlign: 'center' }}>{cell.label}</div>
