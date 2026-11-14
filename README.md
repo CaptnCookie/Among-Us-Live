@@ -16,6 +16,9 @@ the phones. Fully automated game flow — no moderator needed.
 - Task system: physical challenges, scavenger hunts, task stations (built-in EN/DE pack)
 - QR verification: host prints a station QR sheet, players scan to complete tasks
   (manual code entry fallback for laptops)
+- Host laptop as dedicated game server + status dashboard (`/host`), not a player;
+  the impostor can hack it (blocked tasks) and crew defends via a minigame
+- Optional roles: Jester (own team, wins if voted out), Doctor (shield), Sheriff (risky shot)
 - Impostor tools: fake alarm + task lock sabotage, tag-to-eliminate
 - Ghost mode: tagged players keep doing tasks but cannot vote
 - Report / emergency meetings: in-person discussion timer, then phone voting
@@ -52,10 +55,14 @@ without rebuilding, use `npm run start:server`.
 
 ## How to play
 
-1. Host: create a room, share the 4-letter code, open **Print QR codes** and place
-   the printed stations (A–H) around the play area.
-2. Everyone else: enter name + code and join.
-3. Host starts the game. Roles and tasks are assigned automatically.
+1. Host laptop: open `/host`, create a room there. The laptop is the game
+   server + status dashboard (task progress, timer, alive players, alarm) —
+   it is **not** a player. Open **Print QR codes** and place the printed
+   stations (A–H) around the play area.
+2. Everyone else: enter name + code on their phones and join (or scan the
+   join QR shown on the dashboard).
+3. The host starts the game from the dashboard. Roles and tasks are assigned
+   automatically.
 4. Crewmates go to their assigned stations and scan the QR codes to complete tasks.
 5. The impostor pretends to do tasks, triggers sabotages, and tags players.
    Tagged players confirm on their phone and become ghosts.
@@ -66,8 +73,8 @@ without rebuilding, use `npm run start:server`.
 ## Tests
 
 ```bash
-npm test        # 13 game-logic unit tests (roles, tasks, votes, timers, reattach, sabotage)
-npm run smoke   # boots the server and simulates two full games via sockets (14 checks)
+npm test        # 23 game-logic unit tests (roles, tasks, votes, timers, reattach, sabotage, hack)
+npm run smoke   # boots the server and simulates full games via sockets (30 checks)
 ```
 
 ## Structure

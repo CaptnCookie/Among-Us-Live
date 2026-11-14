@@ -1,38 +1,79 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { HostView, Lang } from '@aul/shared';
+import { useCallback, useEffect, useState } from 'react';
+import type { HostView, Lang, OptionalRole } from '@aul/shared';
+import { OPTIONAL_ROLES } from '@aul/shared';
+import QRCode from 'qrcode';
 import { socket } from '../socket';
 import Crewmate from '../components/Crewmate';
 import { sound } from '../sound';
 
 type T = (key: string) => string;
 
-function fmt(seconds: number | null): string {
-  if (!seconds || seconds <= 0) return '0:00';
-  const s = Math.max(0, Math.floor(seconds / 1000));
+function fmt(ms: number | null): string {
+  if (!ms || ms <= 0) return '0:00';
+  const s = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-export default function HostScreen({ t, lang }: { t: T; lang: Lang }) {
+function NumberField({ label, value, min, onChange }: { label: string; value: number; min: number; onChange: (v: number) => void }) {
+  return (
+    <div className="row" style={{ margin: '8px 0' }}>
+      <span>{label}</span>
+      <div className="spacer" />
+      <button className="btn ghostbtn" style={{ width: 40, margin: 0, padding: '8px 0' }} onClick={() => onChange(Math.max(min, value - 1))}>
+        −
+      </button>
+      <span style={{ width: 40, textAlign: 'center', fontWeight: 700 }}>{value}</span>
+      <button className="btn ghostbtn" style={{ width: 40, margin: 0, padding: '8px 0' }} onClick={() => onChange(value + 1)}>
+        +
+      </button>
+    </div>
+  );
+}
+
+export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; setLang: (l: Lang) => void }) {
   const [view, setView] = useState<HostView | null>(null);
   const [codeInput, setCodeInput] = useState(() => new URLSearchParams(window.location.search).get('room')?.toUpperCase() ?? '');
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
   const [hackMsg, setHackMsg] = useState<string | null>(null);
-  const viewRef = useRef<HostView | null>(null);
+  const [joinQr, setJoinQr] = useState<string | null>(null);
+  const [settings, setSettings] = useState(view?.settings ?? null);
+  const [newTask, setNewTask] = useState('');
 
-  const attach = useCallback(() => {
-    const code = codeInput.trim().toUpperCase();
-    if (!/^[A-Z0-9]{4}$/.test(code)) return setError(t('roomCode'));
-    setError(null);
-    socket.emit('host:attach', code, (res: { ok: boolean; error?: string; data?: HostView }) => {
-      if (res.ok && res.data) setView(res.data);
-      else setError(t('err_ROOM_NOT_FOUND') === 'err_ROOM_NOT_FOUND' ? 'Room not found' : t('err_ROOM_NOT_FOUND'));
+  const attach = useCallback((code: string, hostToken: string | null, save: boolean) => {
+    socket.emit('host:attach', code, hostToken, (res: { ok: boolean; error?: string; data?: HostView }) => {
+      if (res.ok && res.data) {
+        setView(res.data);
+        setSettings(res.data.settings);
+        if (save && hostToken) localStorage.setItem('aul-host', JSON.stringify({ code, hostToken }));
+      } else {
+        setError(t('err_ROOM_NOT_FOUND') === 'err_ROOM_NOT_FOUND' ? 'Room not found' : t('err_ROOM_NOT_FOUND'));
+      }
     });
-  }, [codeInput, t]);
+  }, [t]);
 
   useEffect(() => {
-    viewRef.current = view;
-  }, [view]);
+    const saved = localStorage.getItem('aul-host');
+    if (saved) {
+      try {
+        const { code, hostToken } = JSON.parse(saved);
+        if (code && hostToken) attach(code, hostToken, false);
+      } catch {
+        localStorage.removeItem('aul-host');
+      }
+    }
+  }, [attach]);
+
+  const create = () => {
+    socket.emit('host:create', (res: { ok: boolean; error?: string; data?: { code: string; hostToken: string } }) => {
+      if (res.ok && res.data) {
+        setError(null);
+        attach(res.data.code, res.data.hostToken, true);
+      } else {
+        setError(t('err_default'));
+      }
+    });
+  };
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 500);
@@ -40,26 +81,66 @@ export default function HostScreen({ t, lang }: { t: T; lang: Lang }) {
   }, []);
 
   useEffect(() => {
-    const onUpdate = (v: HostView) => setView(v);
+    const onUpdate = (v: HostView) => {
+      setView(v);
+      setSettings(v.settings);
+    };
     const onHackWindow = () => sound.play('reveal');
     socket.on('host:update', onUpdate);
     socket.on('hack:window', onHackWindow);
-    socket.on('room:close', () => setView(null));
+    socket.on('room:close', () => {
+      setView(null);
+      localStorage.removeItem('aul-host');
+    });
     return () => {
       socket.off('host:update', onUpdate);
       socket.off('hack:window', onHackWindow);
     };
   }, []);
 
+  useEffect(() => {
+    if (!view) return setJoinQr(null);
+    const url = `${window.location.origin}/?room=${view.code}`;
+    QRCode.toDataURL(url, { width: 200, margin: 1 })
+      .then(setJoinQr)
+      .catch(() => setJoinQr(null));
+  }, [view?.code]);
+
+  const patch = (key: string, value: number | OptionalRole[] | string[]) => {
+    if (!settings) return;
+    setSettings({ ...settings, [key]: value } as typeof settings);
+    socket.emit('settings:update', { [key]: value }, (res: { ok: boolean; error?: string }) => {
+      if (!res.ok) setError(t(`err_${res.error ?? ''}`) === `err_${res.error ?? ''}` ? t('err_default') : t(`err_${res.error ?? ''}`));
+    });
+  };
+
+  const addTask = () => {
+    if (!settings) return;
+    const text = newTask.trim();
+    if (!text) return;
+    setNewTask('');
+    patch('customTasks', [...settings.customTasks, text].slice(0, 20));
+  };
+
+  const start = () => {
+    socket.emit('game:start', (res: { ok: boolean; error?: string }) => {
+      if (!res.ok) setError(t(`err_${res.error ?? ''}`) === `err_${res.error ?? ''}` ? t('err_default') : t(`err_${res.error ?? ''}`));
+    });
+  };
+
+  const backToLobby = () => {
+    socket.emit('game:lobby', () => {});
+  };
+
   const pressHack = () => {
     const code = window.prompt(t('hackPrompt')) ?? '';
     if (!code.trim()) return;
     socket.emit('hack:press', code.trim(), (res: { ok: boolean; error?: string }) => {
-      if (res.ok) {
-        setHackMsg(null);
-      } else {
+      if (!res.ok) {
         const key = `err_${res.error ?? ''}`;
         setHackMsg(t(key) === key ? t('err_default') : t(key));
+      } else {
+        setHackMsg(null);
       }
     });
   };
@@ -69,19 +150,21 @@ export default function HostScreen({ t, lang }: { t: T; lang: Lang }) {
       <div className="center">
         <h1>{t('hostTitle')}</h1>
         <div className="panel">
-          <label className="muted">{t('roomCode')}</label>
+          <button className="btn primary" onClick={create}>
+            {t('hostCreate')}
+          </button>
+          <p className="muted" style={{ margin: '12px 0 4px' }}>— {t('hostReattach')} —</p>
           <input
             className="input"
             value={codeInput}
             maxLength={4}
             style={{ textTransform: 'uppercase', fontSize: '1.8rem', letterSpacing: '0.3em', textAlign: 'center' }}
             onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
-            onKeyDown={(e) => e.key === 'Enter' && attach()}
           />
-          {error && <p className="muted">{error}</p>}
-          <button className="btn primary" onClick={attach}>
+          <button className="btn ghostbtn" onClick={() => attach(codeInput.trim().toUpperCase(), null, false)}>
             {t('hostAttach')}
           </button>
+          {error && <p className="muted">{error}</p>}
         </div>
       </div>
     );
@@ -93,6 +176,7 @@ export default function HostScreen({ t, lang }: { t: T; lang: Lang }) {
   const alive = view.players.filter((p) => !p.ghost);
   const ghosts = view.players.filter((p) => p.ghost);
   const progress = view.taskProgress.total > 0 ? view.taskProgress.done / view.taskProgress.total : 0;
+  const canStart = view.players.length >= 3;
 
   return (
     <div className={`host-screen ${alarm ? 'host-alarm' : ''} ${hacked ? 'host-hacked' : ''}`}>
@@ -100,10 +184,99 @@ export default function HostScreen({ t, lang }: { t: T; lang: Lang }) {
         <h1 className="spacer">
           {t('hostTitle')} — {view.code}
         </h1>
-        <span className="badge">{lang.toUpperCase()}</span>
+        <button className="btn ghostbtn" style={{ width: 'auto', padding: '8px 14px' }} onClick={() => setLang(lang === 'en' ? 'de' : 'en')}>
+          {lang.toUpperCase()}
+        </button>
       </div>
 
-      {view.phase === 'lobby' && <h2 className="center">{t('hostWaiting')}</h2>}
+      {view.phase === 'lobby' && (
+        <>
+          <div className="panel center">
+            <p className="muted">{t('shareCode')}</p>
+            <div className="code-big">{view.code}</div>
+            {joinQr && (
+              <div className="join-qr">
+                <img src={joinQr} alt={t('scanToJoin')} width={200} height={200} />
+                <p className="muted">{t('scanToJoin')}</p>
+              </div>
+            )}
+            <p className="muted">{t('hostStartHint')}</p>
+          </div>
+
+          {settings && (
+            <div className="panel">
+              <h2>{t('settings')}</h2>
+              <NumberField label={t('impostorCount')} value={settings.impostorCount} min={1} onChange={(v) => patch('impostorCount', v)} />
+              <NumberField label={t('tasksPerCrew')} value={settings.tasksPerCrew} min={1} onChange={(v) => patch('tasksPerCrew', v)} />
+              <NumberField label={t('sessionMinutes')} value={Math.round(settings.sessionSeconds / 60)} min={1} onChange={(v) => patch('sessionSeconds', v * 60)} />
+              <NumberField label={t('discussionSeconds')} value={settings.discussionSeconds} min={15} onChange={(v) => patch('discussionSeconds', v)} />
+              <NumberField label={t('votingSeconds')} value={settings.votingSeconds} min={15} onChange={(v) => patch('votingSeconds', v)} />
+              <h2>{t('specialRoles')}</h2>
+              {OPTIONAL_ROLES.map((role: OptionalRole) => (
+                <div key={role} className="row" style={{ margin: '8px 0' }}>
+                  <span>{t(`roleBadge${role.charAt(0).toUpperCase()}${role.slice(1)}`)}</span>
+                  <div className="spacer" />
+                  <button
+                    className={`btn ${settings.enabledSpecials.includes(role) ? 'info' : 'ghostbtn'}`}
+                    style={{ width: 110, margin: 0, padding: '8px 0' }}
+                    onClick={() =>
+                      patch('enabledSpecials', settings.enabledSpecials.includes(role)
+                        ? settings.enabledSpecials.filter((r) => r !== role)
+                        : [...settings.enabledSpecials, role])
+                    }
+                  >
+                    {settings.enabledSpecials.includes(role) ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+              ))}
+              <h2>{t('customTasks')}</h2>
+              <p className="muted">{t('customTasksHint')}</p>
+              <ul className="custom-task-list">
+                {settings.customTasks.map((task, i) => (
+                  <li key={`${i}-${task}`}>
+                    <span>{task}</span>
+                    <div className="spacer" />
+                    <button
+                      className="btn ghostbtn"
+                      style={{ width: 'auto', padding: '4px 10px', margin: 0 }}
+                      onClick={() => patch('customTasks', settings.customTasks.filter((_, j) => j !== i))}
+                    >
+                      ✕
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div className="row" style={{ marginTop: 8 }}>
+                <input
+                  className="input"
+                  value={newTask}
+                  maxLength={80}
+                  placeholder={t('taskPlaceholder')}
+                  onChange={(e) => setNewTask(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && addTask()}
+                />
+                <button className="btn info" style={{ width: 'auto', padding: '8px 16px', margin: 0 }} onClick={addTask}>
+                  {t('add')}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <button className="btn primary" disabled={!canStart} onClick={start}>
+            {t('startGame')}
+          </button>
+          {!canStart && <p className="center muted">{t('needPlayers')}</p>}
+        </>
+      )}
+
+      {view.phase === 'gameover' && (
+        <div className="panel center">
+          <h2>{t('hostGameover')}</h2>
+          <button className="btn primary" onClick={backToLobby}>
+            {t('backToLobby')}
+          </button>
+        </div>
+      )}
 
       {view.phase === 'playing' && (
         <>
@@ -160,7 +333,6 @@ export default function HostScreen({ t, lang }: { t: T; lang: Lang }) {
             <Crewmate color={p.color} size={34} walk />
             <span>{p.name}</span>
             <div className="spacer" />
-            {p.isHost && <span className="badge host">host</span>}
             {!p.connected && <span className="badge">offline</span>}
           </li>
         ))}

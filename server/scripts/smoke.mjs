@@ -46,57 +46,69 @@ try {
   const host = connect();
   const p2 = connect();
   const p3 = connect();
+  const p4 = connect();
 
-  const created = await emit(host, 'room:create', 'Host');
-  check('room:create ok', created.ok);
+  // --- scenario 1: dashboard creates room, players join, crew win by tasks ---
+  const created = await emit(host, 'host:create');
+  check('host:create ok', created.ok);
   const code = created.data?.code;
+  check('host token issued', !!created.data?.hostToken);
 
   const j2 = await emit(p2, 'room:join', code, 'Bob');
   const j3 = await emit(p3, 'room:join', code, 'Carol');
-  check('join ok', j2.ok && j3.ok);
+  const j4 = await emit(p4, 'room:join', code, 'Dave');
+  check('join ok', j2.ok && j3.ok && j4.ok);
+  check('players are not host', !j2.data.you.isHost && !j3.data.you.isHost);
 
   const badJoin = await emit(connect(), 'room:join', 'ZZZZ', 'X');
   check('bad join rejected', !badJoin.ok && badJoin.error === 'ROOM_NOT_FOUND');
 
+  const playerStart = await emit(p2, 'game:start');
+  check('player cannot start game', !playerStart.ok && playerStart.error === 'ONLY_HOST');
+
   const u2 = nextUpdate(p2);
   const u3 = nextUpdate(p3);
+  const u4 = nextUpdate(p4);
   const started = await emit(host, 'game:start');
-  check('game:start ok', started.ok);
+  check('game:start ok from dashboard', started.ok);
   check('phase playing', started.data?.phase === 'playing');
 
   const view2 = await u2;
   const view3 = await u3;
-  const views = { host: started.data, p2: view2, p3: view3 };
+  const view4 = await u4;
+  const views = { p2: view2, p3: view3, p4: view4 };
 
   const impostorEntries = Object.entries(views).filter(([, v]) => v.you.role === 'impostor');
   const crewEntries = Object.entries(views).filter(([, v]) => v.you.role === 'crew');
   check('exactly one impostor', impostorEntries.length === 1 && crewEntries.length === 2);
 
-  const impostorSock = { host, p2, p3 }[impostorEntries[0][0]];
-  const crewViewP = nextUpdate(host);
+  const impostorSock = { p2, p3, p4 }[impostorEntries[0][0]];
+  const crewSockName = crewEntries[0][0];
+  const crewSock = { p2, p3, p4 }[crewSockName];
+  const crewViewP = nextUpdate(crewSock);
   const sabRes = await emit(impostorSock, 'sabotage:trigger', 'alarm');
   check('sabotage alarm ok', sabRes.ok);
 
   const crewView = await crewViewP;
   check('alarm broadcast', crewView.alarmFixStation !== null);
 
-  const wrongFix = await emit(host, 'sabotage:fix', 'AUL:Z');
+  const wrongFix = await emit(crewSock, 'sabotage:fix', 'AUL:Z');
   check('wrong fix station rejected', !wrongFix.ok && wrongFix.error === 'WRONG_STATION');
-  const fixRes = await emit(host, 'sabotage:fix', `AUL:${crewView.alarmFixStation}`);
-  check('alarm fixed', fixRes.ok);
+  const fixRes = await emit(crewSock, 'sabotage:fix', `AUL:${crewView.alarmFixStation}`);
+  check('alarm fixed by crew player', fixRes.ok);
 
   const gameoverP = new Promise((resolve) => {
     const handler = (v) => {
       if (v.phase === 'gameover') {
-        host.off('room:update', handler);
+        crewSock.off('room:update', handler);
         resolve(v);
       }
     };
-    host.on('room:update', handler);
+    crewSock.on('room:update', handler);
   });
   for (const [name, view] of Object.entries(views)) {
     if (view.you.role !== 'crew') continue;
-    const sock = { host, p2, p3 }[name];
+    const sock = { p2, p3, p4 }[name];
     for (const task of view.you.tasks) {
       const res = await emit(sock, 'task:complete', task.id, `AUL:${task.stationId}`);
       if (!res.ok) {
@@ -110,65 +122,88 @@ try {
   check('crew win after all tasks', !!finalView && finalView.winner === 'crew');
 
   // --- scenario 2: meeting flow + tag -> ghost -> impostor parity win ---
-  const created2 = await emit(host, 'room:create', 'Host');
-  check('room:create #2 ok', created2.ok);
+  const created2 = await emit(host, 'host:create');
+  check('host:create #2 ok', created2.ok);
   const code2 = created2.data.code;
 
-  const a = nextUpdate(p2);
-  const b = nextUpdate(p3);
   await emit(p2, 'room:join', code2, 'Bob');
   await emit(p3, 'room:join', code2, 'Carol');
+  await emit(p4, 'room:join', code2, 'Dave');
   const s2 = nextUpdate(p2);
   const s3 = nextUpdate(p3);
+  const s4 = nextUpdate(p4);
   const started2 = await emit(host, 'game:start');
+  check('game:start #2 ok', started2.ok);
   const v2 = await s2;
   const v3 = await s3;
-  const views2 = { host: started2.data, p2: v2, p3: v3 };
-  void a; void b;
+  const v4 = await s4;
+  const views2 = { p2: v2, p3: v3, p4: v4 };
   const impEntry2 = Object.entries(views2).find(([, v]) => v.you.role === 'impostor');
-  const impSock2 = { host, p2, p3 }[impEntry2[0]];
+  const impSock2 = { p2, p3, p4 }[impEntry2[0]];
   const crewEntry2 = Object.entries(views2).find(([, v]) => v.you.role === 'crew');
 
   const callRes = await emit(impSock2, 'meeting:call', 'emergency');
   check('meeting call ok', callRes.ok && callRes.data.phase === 'meeting');
 
   const votingP = nextUpdate(impSock2);
-  await emit(host, 'meeting:skipDiscussion');
+  await emit(p2, 'meeting:skipDiscussion');
   const votingView = await votingP;
   check('voting phase', votingView.phase === 'voting');
 
-  await emit(host, 'meeting:vote', null);
   await emit(p2, 'meeting:vote', null);
-  const afterVote = await emit(p3, 'meeting:vote', null);
+  await emit(p3, 'meeting:vote', null);
+  const afterVote = await emit(p4, 'meeting:vote', null);
   check('skip vote returns to playing', afterVote.ok && afterVote.data.phase === 'playing');
 
   const otherCrew = Object.entries(views2).find(([n, v]) => v.you.role === 'crew' && n !== crewEntry2[0]);
   await emit(impSock2, 'tag:player', otherCrew[1].you.id);
-  const confirmRes = await emit(otherCrew[0] === 'p2' ? p2 : p3, 'tag:confirm');
+  const confirmRes = await emit({ p2, p3, p4 }[otherCrew[0]], 'tag:confirm');
   check('tag -> ghost -> impostor parity win', confirmRes.ok && confirmRes.data.phase === 'gameover' && confirmRes.data.winner === 'impostor');
 
-  // --- scenario 3: resume with token after reconnect ---
-  const created3 = await emit(host, 'room:create', 'Host');
-  check('room:create #3 ok', created3.ok);
-  const token3 = created3.data.yourToken;
-  check('token issued', !!token3);
-  await emit(p2, 'room:join', created3.data.code, 'Bob');
+  // --- scenario 3: dashboard reattach via host token + player token resume ---
+  const created3 = await emit(host, 'host:create');
+  check('host:create #3 ok', created3.ok);
+  const code3 = created3.data.code;
+  const hostToken3 = created3.data.hostToken;
+
+  const j3b = await emit(p2, 'room:join', code3, 'Bob');
+  check('join #3 ok', j3b.ok);
+  const playerToken = j3b.data.yourToken;
+  check('player token issued', !!playerToken);
+  await emit(p3, 'room:join', code3, 'Carol');
+  await emit(p4, 'room:join', code3, 'Dave');
+
+  const viewOnly = connect();
+  const attachedView = await emit(viewOnly, 'host:attach', code3, null);
+  check('view-only attach ok', attachedView.ok && attachedView.data.code === code3);
+  const viewOnlyStart = await emit(viewOnly, 'game:start');
+  check('view-only dashboard cannot start', !viewOnlyStart.ok);
+  viewOnly.close();
 
   host.close();
   await wait(300);
 
   const host2 = connect();
-  const resumed = await emit(host2, 'room:resume', token3);
-  check('resume ok', resumed.ok);
-  check('resume is host again', resumed.data.you.id === resumed.data.hostId);
-  check('resume same room', resumed.data.code === created3.data.code);
+  const resumedHost = await emit(host2, 'host:attach', code3, hostToken3);
+  check('dashboard reattach ok', resumedHost.ok && resumedHost.data.code === code3);
+  const startAfterReattach = await emit(host2, 'game:start');
+  check('start after dashboard reattach ok', startAfterReattach.ok && startAfterReattach.data.phase === 'playing');
+
+  p2.close();
+  await wait(300);
+
+  const p2b = connect();
+  const resumed = await emit(p2b, 'room:resume', playerToken);
+  check('player resume ok', resumed.ok);
+  check('player resume same room', resumed.data.code === code3);
 
   const badResume = await emit(connect(), 'room:resume', 'bogus');
   check('bad resume rejected', !badResume.ok && badResume.error === 'ROOM_NOT_FOUND');
 
   host2.close();
-  p2.close();
+  p2b.close();
   p3.close();
+  p4.close();
 } catch (err) {
   console.error('SMOKE ERROR', err);
   failures++;

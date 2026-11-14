@@ -101,7 +101,7 @@ export type RoomView = {
 };
 
 export type ClientToServer = {
-  'room:create': (name: string, cb: (res: Ok<RoomView>) => void) => void;
+  'host:create': (cb?: (res: Ok<{ code: string; hostToken: string }>) => void) => void;
   'room:join': (code: string, name: string, cb: (res: Ok<RoomView>) => void) => void;
   'room:leave': () => void;
   'room:resume': (token: string, cb: (res: Ok<RoomView>) => void) => void;
@@ -112,7 +112,7 @@ export type ClientToServer = {
   'sabotage:fix': (stationCode: string, cb?: (res: Ok<RoomView>) => void) => void;
   'hack:press': (code: string, cb?: (res: Ok<RoomView>) => void) => void;
   'hack:fix': (cb?: (res: Ok<RoomView>) => void) => void;
-  'host:attach': (code: string, cb?: (res: Ok<HostView>) => void) => void;
+  'host:attach': (code: string, hostToken: string | null, cb?: (res: Ok<HostView>) => void) => void;
   'game:lobby': (cb?: (res: Ok<RoomView>) => void) => void;
   'tag:player': (targetId: string, cb?: (res: Ok<RoomView>) => void) => void;
   'tag:confirm': (cb?: (res: Ok<RoomView>) => void) => void;

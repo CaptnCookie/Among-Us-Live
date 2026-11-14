@@ -1,5 +1,4 @@
 import type { Lang, RoomView } from '@aul/shared';
-import { socket } from '../socket';
 import Crewmate from '../components/Crewmate';
 
 type T = (key: string) => string;
@@ -32,15 +31,6 @@ export default function GameOver({
               ? 'winJester'
               : 'winEqual';
 
-  const again = () => {
-    socket.emit('game:lobby', (res: { ok: boolean; error?: string }) => {
-      if (!res.ok) {
-        const key = `err_${res.error ?? ''}`;
-        alert(t(key) === key ? t('err_default') : t(key));
-      }
-    });
-  };
-
   return (
     <div className="center">
       <div className={`big-title ${titleClass}`}>{title}</div>
@@ -67,11 +57,7 @@ export default function GameOver({
         </ul>
       </div>
 
-      {room.you.id === room.hostId && (
-        <button className="btn primary" onClick={again}>
-          {t('backToLobby')}
-        </button>
-      )}
+      <p className="center muted">{t('waitingForHost')}</p>
       <button className="btn ghostbtn" onClick={onLeave}>
         {t('backHome')}
       </button>

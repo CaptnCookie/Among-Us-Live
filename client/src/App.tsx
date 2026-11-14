@@ -156,7 +156,7 @@ export default function App() {
   }
 
   if (window.location.pathname === '/host') {
-    return <HostScreen t={t} lang={lang} />;
+    return <HostScreen t={t} lang={lang} setLang={setLang} />;
   }
 
   const leave = () => {
@@ -232,7 +232,7 @@ export default function App() {
         {!room ? (
           <Home t={t} lang={lang} setLang={setLang} notify={notify} disconnected={disconnected} />
         ) : room.phase === 'lobby' ? (
-          <Lobby t={t} room={room} lang={lang} setLang={setLang} notify={notify} onLeave={leave} />
+          <Lobby t={t} room={room} lang={lang} setLang={setLang} onLeave={leave} />
         ) : room.phase === 'meeting' || room.phase === 'voting' ? (
           <Meeting t={t} room={room} lang={lang} notify={notify} />
         ) : room.phase === 'gameover' ? (

@@ -29,14 +29,6 @@ export default function Home({
     return translated === key ? t('err_default') : translated;
   };
 
-  const create = () => {
-    if (!name.trim()) return notify(t('yourName'));
-    saveName();
-    socket.emit('room:create', name.trim(), (res: { ok: boolean; error?: string }) => {
-      if (!res.ok) notify(errText(res.error));
-    });
-  };
-
   const join = () => {
     if (!name.trim()) return notify(t('yourName'));
     if (!code.trim()) return notify(t('roomCode'));
@@ -55,6 +47,9 @@ export default function Home({
         <a className="btn ghostbtn" style={{ width: 'auto', padding: '8px 14px' }} href="/qr-sheet" target="_blank" rel="noreferrer">
           {t('qrSheet')}
         </a>
+        <a className="btn ghostbtn" style={{ width: 'auto', padding: '8px 14px' }} href="/host" target="_blank" rel="noreferrer">
+          {t('hostTitle')}
+        </a>
       </div>
 
       <div className="panel">
@@ -68,10 +63,6 @@ export default function Home({
           </button>
         </div>
       </div>
-
-      <button className="btn primary" onClick={create}>
-        {t('createRoom')}
-      </button>
 
       <div className="panel">
         <label className="muted">{t('roomCode')}</label>

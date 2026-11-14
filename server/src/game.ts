@@ -43,6 +43,7 @@ function shuffle<T>(arr: T[]): T[] {
 export class Room {
   code: string;
   hostId = '';
+  hostToken = '';
   phase: GamePhase = 'lobby';
   settings: GameSettings = { ...DEFAULT_SETTINGS };
   players: PlayerState[] = [];
@@ -75,7 +76,6 @@ export class Room {
     while (used.has(color)) color++;
     const player: PlayerState = { id, name, isHost, role: null, special: null, ghost: false, connected: true, color };
     this.players.push(player);
-    if (isHost) this.hostId = id;
     const token = randomUUID();
     this.tokens.set(token, player);
     return token;
@@ -93,7 +93,6 @@ export class Room {
     if (!p) return null;
     p.id = newId;
     p.connected = true;
-    if (p.isHost) this.hostId = newId;
     return p;
   }
 
@@ -103,7 +102,6 @@ export class Room {
     if (p.connected && p.id !== newId) throw new Error('NAME_TAKEN');
     p.id = newId;
     p.connected = true;
-    if (p.isHost) this.hostId = newId;
   }
 
   removePlayer(id: string): void {
@@ -111,10 +109,6 @@ export class Room {
     if (!p) return;
     if (this.phase === 'lobby') {
       this.players = this.players.filter((x) => x.id !== id);
-      if (this.hostId === id && this.players.length > 0) {
-        this.hostId = this.players[0].id;
-        this.players[0].isHost = true;
-      }
     } else {
       p.connected = false;
     }
@@ -644,15 +638,15 @@ export function registerGameHandlers(io: Server): void {
       }
     };
 
-    socket.on('room:create', (rawName, cb) =>
-      respond(cb, () => {
-        room = manager.create();
-        socket.join(room.code);
-        const name = String(rawName ?? '').trim().slice(0, 20) || `Player ${Math.floor(Math.random() * 90 + 10)}`;
-        const token = room.addPlayer(socket.id, name, true);
-        manager.track(token, room.code);
-      }),
-    );
+    socket.on('host:create', (cb) => {
+      const target = manager.create();
+      target.hostId = socket.id;
+      target.hostToken = randomUUID();
+      socket.join(target.code);
+      socket.join(`${target.code}:host`);
+      socket.data.hostCode = target.code;
+      cb?.({ ok: true, data: { code: target.code, hostToken: target.hostToken } });
+    });
 
     socket.on('room:resume', (token, cb) =>
       respond(cb, () => {
@@ -686,21 +680,37 @@ export function registerGameHandlers(io: Server): void {
       }),
     );
 
-    socket.on('settings:update', (patch, cb) =>
-      respond(cb, () => {
-        if (!room) throw new Error('NO_ROOM');
-        room.updateSettings(socket.id, patch ?? {});
-      }),
-    );
+    socket.on('settings:update', (patch, cb) => {
+      const target = room ?? manager.get(socket.data.hostCode ?? '');
+      if (!target) {
+        cb?.({ ok: false, error: 'NO_ROOM' });
+        return;
+      }
+      try {
+        target.updateSettings(socket.id, patch ?? {});
+        broadcast(io, target);
+        cb?.({ ok: true, data: target.hostView() });
+      } catch (err) {
+        cb?.({ ok: false, error: err instanceof Error ? err.message : 'UNKNOWN_ERROR' });
+      }
+    });
 
-    socket.on('game:start', (cb) =>
-      respond(cb, () => {
-        if (!room) throw new Error('NO_ROOM');
-        if (socket.id !== room.hostId) throw new Error('ONLY_HOST');
-        if (room.players.length < 3) throw new Error('NEED_3_PLAYERS');
-        room.start();
-      }),
-    );
+    socket.on('game:start', (cb) => {
+      const target = room ?? manager.get(socket.data.hostCode ?? '');
+      if (!target) {
+        cb?.({ ok: false, error: 'NO_ROOM' });
+        return;
+      }
+      try {
+        if (socket.id !== target.hostId) throw new Error('ONLY_HOST');
+        if (target.players.length < 3) throw new Error('NEED_3_PLAYERS');
+        target.start();
+        broadcast(io, target);
+        cb?.({ ok: true, data: target.hostView() });
+      } catch (err) {
+        cb?.({ ok: false, error: err instanceof Error ? err.message : 'UNKNOWN_ERROR' });
+      }
+    });
 
     socket.on('task:complete', (taskId, stationCodeStr, cb) =>
       respond(cb, () => {
@@ -738,24 +748,35 @@ export function registerGameHandlers(io: Server): void {
       }),
     );
 
-    socket.on('host:attach', (code, cb) => {
+    socket.on('host:attach', (code, hostToken, cb) => {
       const target = manager.get(String(code ?? '').toUpperCase());
       if (!target) {
         cb?.({ ok: false, error: 'ROOM_NOT_FOUND' });
         return;
       }
+      if (!!hostToken && hostToken === target.hostToken) {
+        target.hostId = socket.id;
+        socket.data.hostCode = target.code;
+      }
       socket.join(target.code);
       socket.join(`${target.code}:host`);
-      socket.data.hostCode = target.code;
       cb?.({ ok: true, data: target.hostView() });
     });
 
-    socket.on('game:lobby', (cb) =>
-      respond(cb, () => {
-        if (!room) throw new Error('NO_ROOM');
-        room.backToLobby(socket.id);
-      }),
-    );
+    socket.on('game:lobby', (cb) => {
+      const target = room ?? manager.get(socket.data.hostCode ?? '');
+      if (!target) {
+        cb?.({ ok: false, error: 'NO_ROOM' });
+        return;
+      }
+      try {
+        target.backToLobby(socket.id);
+        broadcast(io, target);
+        cb?.({ ok: true, data: target.hostView() });
+      } catch (err) {
+        cb?.({ ok: false, error: err instanceof Error ? err.message : 'UNKNOWN_ERROR' });
+      }
+    });
 
     socket.on('sabotage:trigger', (type, cb) =>
       respond(cb, () => {
@@ -818,6 +839,8 @@ export function registerGameHandlers(io: Server): void {
         room.removePlayer(socket.id);
         manager.closeIfEmpty(room.code);
       }
+      const hostRoom = manager.get(socket.data.hostCode ?? '');
+      if (hostRoom) manager.closeIfEmpty(hostRoom.code);
     });
   });
 }

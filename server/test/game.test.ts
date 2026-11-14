@@ -8,7 +8,8 @@ const io = { to: () => ({ emit: () => {} }) } as unknown as Server;
 
 function makeRoom(playerCount: number, overrides: Partial<typeof DEFAULT_SETTINGS> = {}): Room {
   const room = new Room(io, 'TEST');
-  for (let i = 0; i < playerCount; i++) room.addPlayer(`p${i}`, `Player${i}`, i === 0);
+  for (let i = 0; i < playerCount; i++) room.addPlayer(`p${i}`, `Player${i}`, false);
+  room.hostId = 'p0';
   room.settings = { ...DEFAULT_SETTINGS, ...overrides };
   return room;
 }
@@ -159,7 +160,7 @@ test('session expiring during a meeting still ends the game after the vote resol
   assert.equal(room.winReason, 'timer');
 });
 
-test('a disconnected player can reattach with their name and keeps role and host flag', () => {
+test('a disconnected player can reattach with their name and keeps role; no player is host', () => {
   const room = makeRoom(4);
   room.start();
   const impostor = impostorOf(room);
@@ -171,10 +172,10 @@ test('a disconnected player can reattach with their name and keeps role and host
   assert.ok(impostor.connected);
   assert.equal(impostor.role, 'impostor');
 
-  const host = room.players.find((p) => p.isHost)!;
-  room.removePlayer(host.id);
-  room.reattach(host.name, 'host-socket');
-  assert.equal(room.hostId, 'host-socket');
+  assert.ok(room.players.every((p) => !p.isHost));
+  room.removePlayer('p0');
+  room.reattach('Player0', 'p0-new');
+  assert.equal(room.hostId, 'p0');
 
   assert.throws(() => room.reattach('Nobody', 'x'), /PLAYER_NOT_FOUND/);
 });
