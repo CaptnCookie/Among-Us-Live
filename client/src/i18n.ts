@@ -116,6 +116,7 @@ export const STRINGS: Dict = {
   err_NOT_SCIENTIST: { en: 'Only the scientist can check vitals.', de: 'Nur der Wissenschaftler kann Vitalwerte prüfen.' },
   err_NO_VITALS_LEFT: { en: 'The vitals scanner is used up.', de: 'Der Vitals-Scanner ist aufgebraucht.' },
   err_NO_BODY: { en: 'No body at this station. Go to the body and scan its station QR.', de: 'Hier liegt keine Leiche. Geh zur Leiche und scanne den Stations-QR.' },
+  offlineLeft: { en: 'offline · leaves in {s}s', de: 'offline · fliegt in {s}s raus' },
   err_ROOM_NOT_FOUND: { en: 'Room not found.', de: 'Raum nicht gefunden.' },
   err_GAME_IN_PROGRESS: { en: 'The game is already running.', de: 'Das Spiel läuft bereits.' },
   err_NAME_TAKEN: { en: 'That name is taken.', de: 'Dieser Name ist bereits vergeben.' },

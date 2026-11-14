@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Server } from 'socket.io';
-import { DEFAULT_SETTINGS, STATIONS, stationCode } from '@aul/shared';
+import { DEFAULT_SETTINGS, HEARTBEAT_TIMEOUT_MS, LOBBY_KICK_MS, STATIONS, stationCode } from '@aul/shared';
 import { TASK_PACK } from '@aul/shared/tasks';
 import { Room } from '../src/game.js';
 
@@ -771,4 +771,44 @@ test('offline players cannot be tagged and orphan tasks get reassigned', () => {
   room.reassignOrphanTasks();
   assert.equal(room.tasks.filter((t) => t.assignedTo === leaver.id && !t.done).length, 0, 'open tasks moved to connected crew');
   assert.ok(room.tasks.every((t) => !t.fake || t.done || t.assignedTo !== null));
+});
+
+test('disconnect in lobby keeps the player for a grace period, then the sweep removes them', () => {
+  const room = makeRoom(4);
+  room.markDisconnected('p1');
+  assert.ok(room.players.some((p) => p.id === 'p1'), 'player stays seated right after disconnect');
+  assert.ok(!room.players.find((p) => p.id === 'p1')!.connected);
+
+  room.players.find((p) => p.id === 'p1')!.disconnectedAt = Date.now() - LOBBY_KICK_MS - 1;
+  room.sweep();
+  assert.ok(!room.players.some((p) => p.id === 'p1'), 'sweep removes the player after the lobby timeout');
+  assert.ok(room.players.some((p) => p.id === 'p0'), 'connected players are untouched');
+});
+
+test('heartbeat timeout marks idle players offline and a ping reconnects them', () => {
+  const room = makeRoom(4);
+  const idle = room.players.find((p) => p.id === 'p2')!;
+  idle.lastSeen = Date.now() - HEARTBEAT_TIMEOUT_MS - 1;
+  room.sweep();
+  assert.ok(!idle.connected, 'stale heartbeat marks the player offline');
+  assert.ok(idle.disconnectedAt !== null);
+
+  assert.equal(room.touchPlayer(idle.id), true);
+  assert.ok(idle.connected, 'a fresh ping reconnects the player');
+  assert.equal(idle.disconnectedAt, null);
+});
+
+test('explicit leave in lobby removes the player immediately', () => {
+  const room = makeRoom(4);
+  room.removePlayer('p3');
+  assert.ok(!room.players.some((p) => p.id === 'p3'), 'voluntary leave has no grace period');
+});
+
+test('disconnect during the game keeps the player seated for reconnect', () => {
+  const room = makeRoom(5);
+  room.start();
+  const crew = crewOf(room);
+  room.markDisconnected(crew[0].id);
+  room.sweep();
+  assert.ok(room.players.some((p) => p.id === crew[0].id), 'in-game players are never swept, only marked offline');
 });

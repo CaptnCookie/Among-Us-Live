@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Lang, RoomView } from '@aul/shared';
+import { LOBBY_KICK_MS } from '@aul/shared';
 import QRCode from 'qrcode';
 import Crewmate from '../components/Crewmate';
 
@@ -19,6 +20,14 @@ export default function Lobby({
   onLeave: () => void;
 }) {
   const [joinQr, setJoinQr] = useState<string | null>(null);
+  const anyOffline = room.players.some((p) => !p.connected);
+  const [, tick] = useState(0);
+
+  useEffect(() => {
+    if (!anyOffline) return;
+    const id = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, [anyOffline]);
 
   useEffect(() => {
     const url = `${window.location.origin}/?room=${room.code}`;
@@ -63,7 +72,14 @@ export default function Lobby({
             <Crewmate color={p.color} ghost={p.ghost} size={30} walk={!p.ghost} />
             <span>{p.name}</span>
             <div className="spacer" />
-            {!p.connected && <span className="badge">offline</span>}
+            {!p.connected && (
+              <span className="badge">
+                {t('offlineLeft').replace(
+                  '{s}',
+                  String(Math.max(0, Math.ceil((((p.disconnectedAt ?? 0) + LOBBY_KICK_MS - Date.now()) / 1000)))),
+                )}
+              </span>
+            )}
           </li>
         ))}
       </ul>

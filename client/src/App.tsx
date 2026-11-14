@@ -57,6 +57,11 @@ export default function App() {
     const saved = loadSession();
     if (qrRoom) {
       if (saved && saved.code !== qrRoom) saveSession(null);
+      else if (saved?.token) {
+        socket.emit('room:resume', saved.token, (res: { ok: boolean }) => {
+          if (!res.ok) saveSession(null);
+        });
+      }
       return;
     }
     if (saved?.token) {
@@ -64,6 +69,16 @@ export default function App() {
         if (!res.ok) saveSession(null);
       });
     }
+  }, []);
+
+  useEffect(() => {
+    const ping = () => socket.emit('player:ping');
+    socket.on('connect', ping);
+    const id = setInterval(ping, 10000);
+    return () => {
+      clearInterval(id);
+      socket.off('connect', ping);
+    };
   }, []);
 
   useEffect(() => {
@@ -254,7 +269,9 @@ export default function App() {
                     ? t('roleDoctor')
                     : room.you.special === 'sheriff'
                       ? t('roleSheriff')
-                      : t('crewYou')
+                      : room.you.special === 'scientist'
+                        ? t('roleScientist')
+                        : t('crewYou')
             }
             goal={
               room.you.role === 'impostor'
@@ -265,7 +282,9 @@ export default function App() {
                     ? t('doctorGoal')
                     : room.you.special === 'sheriff'
                       ? t('sheriffGoal')
-                      : t('crewGoal')
+                      : room.you.special === 'scientist'
+                        ? t('scientistGoal')
+                        : t('crewGoal')
             }
             onDone={() => setShowReveal(false)}
           />

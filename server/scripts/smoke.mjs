@@ -135,7 +135,7 @@ try {
   await emit(p2, 'room:join', code2, 'Bob');
   await emit(p3, 'room:join', code2, 'Carol');
   await emit(p4, 'room:join', code2, 'Dave');
-  const shortCooldown = await emit(host, 'settings:update', { killCooldownSeconds: 1 });
+  const shortCooldown = await emit(host, 'settings:update', { killCooldownSeconds: 1, enabledSpecials: [] });
   check('kill cooldown setting ok', shortCooldown.ok);
   const s2 = nextUpdate(p2);
   const s3 = nextUpdate(p3);
@@ -152,12 +152,12 @@ try {
 
   const impView2 = impEntry2[1];
   check('impostor sees hack code and cooldown', !!impView2.you.hackCode && !!impView2.you.tagReadyAt);
-  check('next hack window scheduled', !!views2[Object.keys(views2)[0]].nextHackWindowAt);
+  check('next hack window scheduled', !!impView2.nextHackWindowAt);
   const firstCrew = Object.entries(views2).find(([, v]) => v.you.role === 'crew');
   const cooldownTag = await emit(impSock2, 'tag:player', firstCrew[1].you.id);
   check('tag blocked during cooldown', !cooldownTag.ok && cooldownTag.error === 'TAG_COOLDOWN');
 
-  const callRes = await emit(impSock2, 'meeting:call', 'emergency');
+  const callRes = await emit(impSock2, 'meeting:call', 'emergency', null);
   check('meeting call ok', callRes.ok && callRes.data.phase === 'meeting');
 
   const votingP = nextUpdate(impSock2);

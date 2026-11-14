@@ -16,6 +16,7 @@ export type PlayerState = {
   connected: boolean;
   color: number;
   disconnectedAt: number | null;
+  lastSeen: number;
   lastStationId?: string | null;
 };
 
@@ -60,6 +61,9 @@ export type GameSettings = {
   enabledSpecials: OptionalRole[];
   customTasks: string[];
 };
+
+export const HEARTBEAT_TIMEOUT_MS = 45_000;
+export const LOBBY_KICK_MS = 60_000;
 
 export type HostView = {
   code: string;

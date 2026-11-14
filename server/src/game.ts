@@ -1,5 +1,7 @@
 import {
   DEFAULT_SETTINGS,
+  HEARTBEAT_TIMEOUT_MS,
+  LOBBY_KICK_MS,
   QR_PREFIX,
   type HostView,
   STATIONS,
@@ -74,17 +76,21 @@ export class Room {
   sabotageReadyAt = 0;
   corpses: { playerId: string; stationId: string | null }[] = [];
   vitalsUsed = 0;
+  onEmpty: (() => void) | null = null;
   private timers: NodeJS.Timeout[] = [];
+  private sweeper: NodeJS.Timeout;
 
   constructor(public io: Server, code: string) {
     this.code = code;
+    this.sweeper = setInterval(() => this.sweep(), 5000);
+    this.sweeper.unref();
   }
 
   addPlayer(id: string, name: string, isHost: boolean): string {
     const used = new Set(this.players.map((p) => p.color));
     let color = 0;
     while (used.has(color)) color++;
-    const player: PlayerState = { id, name, isHost, role: null, special: null, ghost: false, connected: true, color, disconnectedAt: null, lastStationId: null };
+    const player: PlayerState = { id, name, isHost, role: null, special: null, ghost: false, connected: true, color, disconnectedAt: null, lastSeen: Date.now(), lastStationId: null };
     this.players.push(player);
     const token = randomUUID();
     this.tokens.set(token, player);
@@ -104,6 +110,7 @@ export class Room {
     p.id = newId;
     p.connected = true;
     p.disconnectedAt = null;
+    p.lastSeen = Date.now();
     return p;
   }
 
@@ -114,6 +121,7 @@ export class Room {
     p.id = newId;
     p.connected = true;
     p.disconnectedAt = null;
+    p.lastSeen = Date.now();
   }
 
   removePlayer(id: string): void {
@@ -121,9 +129,55 @@ export class Room {
     if (!p) return;
     if (this.phase === 'lobby') {
       this.players = this.players.filter((x) => x.id !== id);
+      for (const [token, t] of this.tokens) {
+        if (t.id === id) this.tokens.delete(token);
+      }
     } else {
-      p.connected = false;
-      p.disconnectedAt = Date.now();
+      this.markDisconnected(id);
+    }
+  }
+
+  markDisconnected(id: string): void {
+    const p = this.players.find((x) => x.id === id);
+    if (!p || !p.connected) return;
+    p.connected = false;
+    p.disconnectedAt = Date.now();
+  }
+
+  touchPlayer(id: string): boolean {
+    const p = this.players.find((x) => x.id === id);
+    if (!p) return false;
+    p.lastSeen = Date.now();
+    if (!p.connected) {
+      p.connected = true;
+      p.disconnectedAt = null;
+      return true;
+    }
+    return false;
+  }
+
+  sweep(): void {
+    const now = Date.now();
+    let changed = false;
+    for (const p of this.players) {
+      if (p.connected && now - p.lastSeen > HEARTBEAT_TIMEOUT_MS) {
+        p.connected = false;
+        p.disconnectedAt = now;
+        changed = true;
+      }
+    }
+    if (this.phase === 'lobby') {
+      const kept = this.players.filter(
+        (p) => p.connected || !p.disconnectedAt || now - p.disconnectedAt < LOBBY_KICK_MS,
+      );
+      if (kept.length !== this.players.length) {
+        this.players = kept;
+        changed = true;
+      }
+    }
+    if (changed) {
+      broadcast(this.io, this);
+      if (this.players.length === 0) this.onEmpty?.();
     }
   }
 
@@ -345,6 +399,7 @@ export class Room {
   clearTimers(): void {
     for (const t of this.timers) clearTimeout(t);
     this.timers = [];
+    clearInterval(this.sweeper);
   }
 
   private remainingTasks(): Task[] {
@@ -827,6 +882,7 @@ export class GameManager {
     let code = makeCode();
     while (this.rooms.has(code)) code = makeCode();
     const room = new Room(this.io, code);
+    room.onEmpty = () => this.closeIfEmpty(room.code);
     this.rooms.set(code, room);
     return room;
   }
@@ -862,6 +918,7 @@ export function registerGameHandlers(io: Server): void {
 
     const respond = (cb: ((res: unknown) => void) | undefined, fn: () => void) => {
       try {
+        if (room) room.touchPlayer(socket.id);
         fn();
         if (room) broadcast(io, room);
         cb?.({ ok: true, data: room ? room.view(socket.id) : null });
@@ -1065,13 +1122,14 @@ export function registerGameHandlers(io: Server): void {
       }),
     );
 
-    socket.on('meeting:call', (reason, arg, cb) =>
+    socket.on('meeting:call', (reason, arg, cb) => {
+      if (typeof arg === 'function') cb = arg;
       respond(cb, () => {
         if (!room) throw new Error('NO_ROOM');
         if (reason === 'report') room.reportBody(socket.id, String(arg ?? ''));
         else room.callMeeting(socket.id, 'emergency');
-      }),
-    );
+      });
+    });
 
     socket.on('vitals:check', (cb) => {
       if (!room) {
@@ -1112,10 +1170,15 @@ export function registerGameHandlers(io: Server): void {
       if (hostRoom) manager.closeIfEmpty(hostRoom.code);
     });
 
+    socket.on('player:ping', () => {
+      if (room && room.touchPlayer(socket.id)) broadcast(io, room);
+    });
+
     socket.on('disconnect', () => {
       if (room) {
-        room.removePlayer(socket.id);
-        manager.closeIfEmpty(room.code);
+        room.markDisconnected(socket.id);
+        broadcast(io, room);
+        if (room.phase !== 'lobby') manager.closeIfEmpty(room.code);
       }
       const hostRoom = manager.get(socket.data.hostCode ?? '');
       if (hostRoom) manager.closeIfEmpty(hostRoom.code);
