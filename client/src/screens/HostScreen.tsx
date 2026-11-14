@@ -202,6 +202,7 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
               <NumberField label={t('impostorCount')} value={settings.impostorCount} min={1} onChange={(v) => patch('impostorCount', v)} />
               <NumberField label={t('tasksPerCrew')} value={settings.tasksPerCrew} min={1} onChange={(v) => patch('tasksPerCrew', v)} />
               <NumberField label={t('coopTasks')} value={settings.coopTasks} min={0} onChange={(v) => patch('coopTasks', v)} />
+              <NumberField label={t('commonTasks')} value={settings.commonTasks} min={0} onChange={(v) => patch('commonTasks', v)} />
               <NumberField label={t('sessionMinutes')} value={Math.round(settings.sessionSeconds / 60)} min={1} onChange={(v) => patch('sessionSeconds', v * 60)} />
               <NumberField label={t('discussionSeconds')} value={settings.discussionSeconds} min={15} onChange={(v) => patch('discussionSeconds', v)} />
               <NumberField label={t('votingSeconds')} value={settings.votingSeconds} min={15} onChange={(v) => patch('votingSeconds', v)} />

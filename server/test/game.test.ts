@@ -11,7 +11,7 @@ function makeRoom(playerCount: number, overrides: Partial<typeof DEFAULT_SETTING
   const room = new Room(io, 'TEST');
   for (let i = 0; i < playerCount; i++) room.addPlayer(`p${i}`, `Player${i}`, false);
   room.hostId = 'p0';
-  room.settings = { ...DEFAULT_SETTINGS, killCooldownSeconds: 0, coopTasks: 0, ...overrides };
+  room.settings = { ...DEFAULT_SETTINGS, killCooldownSeconds: 0, coopTasks: 0, commonTasks: 0, ...overrides };
   return room;
 }
 
@@ -86,7 +86,7 @@ test('tied or skipped vote ejects nobody and returns to playing', () => {
   const impostor = impostorOf(room);
   const crew = crewOf(room);
 
-  room.callMeeting(crew[0].id, 'report');
+  room.callMeeting(crew[0].id, 'emergency');
   room.skipDiscussion(crew[0].id);
   room.castVote(impostor.id, crew[0].id);
   room.castVote(crew[0].id, impostor.id);
@@ -589,6 +589,75 @@ test('the jester can fix a hack like the crew', () => {
   assert.equal((room as unknown as { hackUntil: number | null }).hackUntil, null);
 });
 
+test('bodies appear at the victim\'s last station and can only be reported there', () => {
+  const room = makeRoom(4);
+  room.start();
+  const impostor = impostorOf(room);
+  const crew = crewOf(room);
+  const task = room.tasks.find((t) => t.assignedTo === crew[0].id && !t.fake && !t.common)!;
+  room.completeTask(crew[0].id, task.id, stationCode(task.stationId));
+  room.tagImpostorAction(impostor.id, crew[0].id);
+  room.confirmTag(crew[0].id);
+  assert.ok(crew[0].ghost);
+  assert.equal(room.phase, 'meeting');
+  room.skipDiscussion(crew[1].id);
+  for (const p of room.players) {
+    if (!p.ghost) room.castVote(p.id, null);
+  }
+  assert.equal(room.phase, 'playing');
+  room.meetingCooldownUntil = 0;
+
+  const other = STATIONS.find((s) => s.id !== task.stationId)!;
+  assert.throws(() => room.reportBody(crew[1].id, stationCode(other.id)), /NO_BODY/, 'no body at the wrong station');
+  room.reportBody(crew[1].id, stationCode(task.stationId));
+  assert.equal(room.phase, 'meeting', 'scanning the body station reports it');
+  assert.equal(room.meetingReason, 'report');
+});
+
+test('a victim who never scanned a task is reportable from any station', () => {
+  const room = makeRoom(4);
+  room.start();
+  const impostor = impostorOf(room);
+  const crew = crewOf(room);
+  room.tagImpostorAction(impostor.id, crew[0].id);
+  room.confirmTag(crew[0].id);
+  room.skipDiscussion(crew[1].id);
+  for (const p of room.players) {
+    if (!p.ghost) room.castVote(p.id, null);
+  }
+  room.meetingCooldownUntil = 0;
+  const anyStation = STATIONS[0];
+  room.reportBody(crew[1].id, stationCode(anyStation.id));
+  assert.equal(room.phase, 'meeting');
+});
+
+test('common tasks are shared by all crew and never appear as impostor fakes', () => {
+  const room = makeRoom(4, { commonTasks: 1 });
+  room.start();
+  const crew = crewOf(room);
+  const common = room.tasks.filter((t) => t.common);
+  assert.equal(common.length, crew.length, 'one common task copy per crew member');
+  const texts = new Set(common.map((t) => t.text.en));
+  assert.equal(texts.size, 1, 'all crew share the same common task');
+  const fakes = room.tasks.filter((t) => t.fake);
+  assert.ok(fakes.every((t) => !texts.has(t.text.en)), 'impostor fakes exclude the common task');
+});
+
+test('the scientist can check vitals three times per game', () => {
+  const room = makeRoom(4, { enabledSpecials: ['scientist'] });
+  room.start();
+  const scientist = room.players.find((p) => p.special === 'scientist')!;
+  const vitals = room.useVitals(scientist.id);
+  assert.ok(vitals.alive.length === 4, 'all players alive at start');
+  assert.equal(vitals.dead.length, 0);
+  room.useVitals(scientist.id);
+  room.useVitals(scientist.id);
+  assert.throws(() => room.useVitals(scientist.id), /NO_VITALS_LEFT/, 'three uses per game');
+  const crew = crewOf(room).find((p) => p.id !== scientist.id)!;
+  assert.throws(() => room.useVitals(crew.id), /NOT_SCIENTIST/);
+  assert.equal(room.view(scientist.id).you.vitalsLeft, 0);
+});
+
 test('a tagged player can deny the kill; the impostor cooldown stays used', () => {
   const room = makeRoom(3, { killCooldownSeconds: 30 });
   room.start();
@@ -659,12 +728,12 @@ test('emergency meetings are limited and meetings have a cooldown', () => {
   }
   assert.equal(room.phase, 'playing');
 
-  assert.throws(() => room.callMeeting(crew[1].id, 'report'), /MEETING_COOLDOWN/, 'cooldown after each meeting');
+  assert.throws(() => room.callMeeting(crew[1].id, 'emergency'), /MEETING_COOLDOWN/, 'cooldown after each meeting');
 
   room.meetingCooldownUntil = 0;
   assert.throws(() => room.callMeeting(crew[0].id, 'emergency'), /NO_EMERGENCY_LEFT/, 'one emergency per player');
-  room.callMeeting(crew[1].id, 'report');
-  assert.equal(room.phase, 'meeting', 'reports stay unlimited once the cooldown passed');
+  room.callMeeting(crew[1].id, 'emergency');
+  assert.equal(room.phase, 'meeting', 'each player has their own emergency meeting');
 });
 
 test('sabotage has a cooldown', () => {

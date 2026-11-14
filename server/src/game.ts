@@ -72,6 +72,8 @@ export class Room {
   emergencyUsed = new Set<string>();
   meetingCooldownUntil = 0;
   sabotageReadyAt = 0;
+  corpses: { playerId: string; stationId: string | null }[] = [];
+  vitalsUsed = 0;
   private timers: NodeJS.Timeout[] = [];
 
   constructor(public io: Server, code: string) {
@@ -82,7 +84,7 @@ export class Room {
     const used = new Set(this.players.map((p) => p.color));
     let color = 0;
     while (used.has(color)) color++;
-    const player: PlayerState = { id, name, isHost, role: null, special: null, ghost: false, connected: true, color, disconnectedAt: null };
+    const player: PlayerState = { id, name, isHost, role: null, special: null, ghost: false, connected: true, color, disconnectedAt: null, lastStationId: null };
     this.players.push(player);
     const token = randomUUID();
     this.tokens.set(token, player);
@@ -159,11 +161,31 @@ export class Room {
 
     const crew = this.players.filter((p) => p.role === 'crew');
     const custom = this.settings.customTasks.map((text) => ({ text: { en: text, de: text } }));
+    const commonCount = Math.min(this.settings.commonTasks, TASK_PACK.length);
+    const commonIndices = new Set(shuffle([...TASK_PACK.keys()]).slice(0, commonCount));
+    const commonTemplates = [...commonIndices].map((i) => ({ text: TASK_PACK[i].text, stationId: STATIONS[i % STATIONS.length].id }));
     const pool = shuffle([
-      ...TASK_PACK.map((tpl, i) => ({ text: tpl.text, stationId: STATIONS[i % STATIONS.length].id })),
+      ...TASK_PACK.map((tpl, i) => ({ tpl, i }))
+        .filter(({ i }) => !commonIndices.has(i))
+        .map(({ tpl, i }) => ({ text: tpl.text, stationId: STATIONS[i % STATIONS.length].id })),
       ...custom.map((c) => ({ text: c.text, stationId: STATIONS[Math.floor(Math.random() * STATIONS.length)].id })),
     ]);
     this.tasks = [];
+    let m = 0;
+    for (const player of crew) {
+      for (const ct of commonTemplates) {
+        this.tasks.push({
+          id: `m${m}`,
+          stationId: ct.stationId,
+          text: ct.text,
+          assignedTo: player.id,
+          done: false,
+          lockedUntil: null,
+          common: true,
+        });
+        m++;
+      }
+    }
     let t = 0;
     for (const player of crew) {
       for (let i = 0; i < this.settings.tasksPerCrew; i++) {
@@ -234,8 +256,11 @@ export class Room {
     this.meetingCooldownUntil = 0;
     this.sabotageReadyAt = 0;
     for (const p of this.players) {
+      p.lastStationId = null;
       if (p.role === 'impostor') this.tagReadyAt.set(p.id, Date.now() + this.settings.killCooldownSeconds * 1000);
     }
+    this.corpses = [];
+    this.vitalsUsed = 0;
     this.sessionEndsAt = Date.now() + this.settings.sessionSeconds * 1000;
     this.scheduleSessionEnd();
   }
@@ -376,6 +401,8 @@ export class Room {
     if (task.lockedUntil && task.lockedUntil > Date.now()) throw new Error('TASK_LOCKED');
     const stationId = this.parseStation(stationCodeStr);
     if (stationId !== task.stationId) throw new Error('WRONG_STATION');
+    const player = this.players.find((x) => x.id === playerId);
+    if (player) player.lastStationId = task.stationId;
     if (task.coop) {
       task.scannedBy = task.scannedBy ?? [];
       if (!task.scannedBy.includes(playerId)) task.scannedBy.push(playerId);
@@ -507,6 +534,8 @@ export class Room {
     this.emergencyUsed.clear();
     this.meetingCooldownUntil = 0;
     this.sabotageReadyAt = 0;
+    this.corpses = [];
+    this.vitalsUsed = 0;
     this.sessionEndsAt = null;
     this.discussionEndsAt = null;
     this.votingEndsAt = null;
@@ -557,6 +586,7 @@ export class Room {
     if (!p || p.ghost || this.phase !== 'playing' || !this.pendingTags.has(playerId)) throw new Error('NOT_TAGGED');
     this.pendingTags.delete(playerId);
     p.ghost = true;
+    this.corpses.push({ playerId: p.id, stationId: p.lastStationId ?? null });
     if (this.checkWin()) return;
     this.meetingReason = 'tag';
     this.beginDiscussion();
@@ -571,6 +601,7 @@ export class Room {
   }
 
   callMeeting(byId: string, reason: MeetingReason): void {
+    if (reason === 'report') throw new Error('NO_BODY');
     const p = this.players.find((x) => x.id === byId);
     if (!p || p.ghost) throw new Error('GHOST_CANNOT_CALL');
     if (this.phase !== 'playing') throw new Error('NOT_PLAYING');
@@ -581,6 +612,32 @@ export class Room {
     }
     this.meetingReason = reason;
     this.beginDiscussion();
+  }
+
+  reportBody(byId: string, stationCodeStr: string): void {
+    const p = this.players.find((x) => x.id === byId);
+    if (!p || p.ghost) throw new Error('GHOST_CANNOT_CALL');
+    if (this.phase !== 'playing') throw new Error('NOT_PLAYING');
+    if (Date.now() < this.meetingCooldownUntil) throw new Error('MEETING_COOLDOWN');
+    const stationId = this.parseStation(stationCodeStr);
+    let idx = this.corpses.findIndex((c) => c.stationId === stationId);
+    if (idx === -1) idx = this.corpses.findIndex((c) => c.stationId === null);
+    if (idx === -1) throw new Error('NO_BODY');
+    this.corpses.splice(idx, 1);
+    this.meetingReason = 'report';
+    this.beginDiscussion();
+  }
+
+  useVitals(playerId: string): { alive: string[]; dead: string[] } {
+    const p = this.players.find((x) => x.id === playerId);
+    if (!p || p.special !== 'scientist' || p.ghost) throw new Error('NOT_SCIENTIST');
+    if (this.phase !== 'playing') throw new Error('NOT_PLAYING');
+    if (this.vitalsUsed >= 3) throw new Error('NO_VITALS_LEFT');
+    this.vitalsUsed++;
+    return {
+      alive: this.players.filter((x) => !x.ghost).map((x) => x.name),
+      dead: this.players.filter((x) => x.ghost).map((x) => x.name),
+    };
   }
 
   private beginDiscussion(): void {
@@ -664,6 +721,7 @@ export class Room {
       impostorCount: [1, 4],
       tasksPerCrew: [1, 10],
       coopTasks: [0, 3],
+      commonTasks: [0, 2],
       sessionSeconds: [60, 7200],
       discussionSeconds: [15, 600],
       votingSeconds: [15, 300],
@@ -717,6 +775,8 @@ export class Room {
           p?.special === 'doctor' && !p.ghost && this.phase === 'playing' && !this.shieldUsed,
         canShoot:
           p?.special === 'sheriff' && !p.ghost && this.phase === 'playing' && !this.sheriffShotUsed,
+        canVitals: p?.special === 'scientist' && !p.ghost && this.phase === 'playing' && this.vitalsUsed < 3,
+        vitalsLeft: p?.special === 'scientist' ? Math.max(0, 3 - this.vitalsUsed) : 0,
         shieldTargetId: p?.special === 'doctor' ? this.shieldTargetId : null,
         hackCode: isImpostor ? this.hackCode : null,
         tagReadyAt: isImpostor ? this.tagReadyAt.get(forId) ?? null : null,
@@ -1005,12 +1065,27 @@ export function registerGameHandlers(io: Server): void {
       }),
     );
 
-    socket.on('meeting:call', (reason, cb) =>
+    socket.on('meeting:call', (reason, arg, cb) =>
       respond(cb, () => {
         if (!room) throw new Error('NO_ROOM');
-        room.callMeeting(socket.id, reason === 'emergency' ? 'emergency' : 'report');
+        if (reason === 'report') room.reportBody(socket.id, String(arg ?? ''));
+        else room.callMeeting(socket.id, 'emergency');
       }),
     );
+
+    socket.on('vitals:check', (cb) => {
+      if (!room) {
+        cb?.({ ok: false, error: 'NO_ROOM' });
+        return;
+      }
+      try {
+        const data = room.useVitals(socket.id);
+        broadcast(io, room);
+        cb?.({ ok: true, data });
+      } catch (err) {
+        cb?.({ ok: false, error: err instanceof Error ? err.message : 'UNKNOWN_ERROR' });
+      }
+    });
 
     socket.on('meeting:vote', (targetId, cb) =>
       respond(cb, () => {

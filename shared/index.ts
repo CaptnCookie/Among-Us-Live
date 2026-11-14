@@ -1,10 +1,10 @@
 export type Lang = 'en' | 'de';
 
 export type Role = 'crew' | 'impostor' | 'jester';
-export type Special = 'doctor' | 'sheriff';
+export type Special = 'doctor' | 'sheriff' | 'scientist';
 export type OptionalRole = Special | 'jester';
 export type Winner = Role;
-export const OPTIONAL_ROLES: OptionalRole[] = ['jester', 'doctor', 'sheriff'];
+export const OPTIONAL_ROLES: OptionalRole[] = ['jester', 'doctor', 'sheriff', 'scientist'];
 
 export type PlayerState = {
   id: string;
@@ -16,6 +16,7 @@ export type PlayerState = {
   connected: boolean;
   color: number;
   disconnectedAt: number | null;
+  lastStationId?: string | null;
 };
 
 export type Station = {
@@ -34,6 +35,7 @@ export type Task = {
   coop?: boolean;
   partnerId?: string;
   scannedBy?: string[];
+  common?: boolean;
 };
 
 export type GamePhase = 'lobby' | 'playing' | 'meeting' | 'voting' | 'gameover';
@@ -50,6 +52,7 @@ export type GameSettings = {
   impostorCount: number;
   tasksPerCrew: number;
   coopTasks: number;
+  commonTasks: number;
   sessionSeconds: number;
   discussionSeconds: number;
   votingSeconds: number;
@@ -87,6 +90,8 @@ export type RoomView = {
     canVote: boolean;
     canShield: boolean;
     canShoot: boolean;
+    canVitals: boolean;
+    vitalsLeft: number;
     shieldTargetId: string | null;
     hackCode: string | null;
     tagReadyAt: number | null;
@@ -149,6 +154,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   impostorCount: 1,
   tasksPerCrew: 4,
   coopTasks: 1,
+  commonTasks: 1,
   sessionSeconds: 12 * 60,
   discussionSeconds: 120,
   votingSeconds: 45,

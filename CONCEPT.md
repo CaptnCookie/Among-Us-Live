@@ -22,6 +22,7 @@ Der Laptop ist **kein Spieler**, sondern Server + Leitstand:
 | **Jester** *(optional)* | Eigenes Team: gewinnt, wenn er **rausgewählt** wird — täuscht mit Fake-Aufgaben verdächtiges Verhalten vor |
 | **Doctor** *(optional)* | Darf **einmal** pro Spiel einen Spieler schützen (Antippversuch wird blockiert) |
 | **Sheriff** *(optional)* | Darf **einmal** schießen — trifft er einen Unschuldigen, fliegt er selbst raus und die Crew verliert |
+| **Scientist** *(optional)* | Darf **3× pro Runde** den Vitals-Scanner benutzen: zeigt ihm, wer noch lebt und wer Geist ist |
 | **Geist** | Getaffte Spieler bleiben im Spiel: erledigen weiter Aufgaben, dürfen aber nicht wählen |
 
 ## 🗺️ Ablauf
@@ -31,7 +32,8 @@ Der Laptop ist **kein Spieler**, sondern Server + Leitstand:
 3. **Spielphase** — Crewmate geht physisch zu seiner Station, **scannt den QR-Code** (oder tippt den Code manuell ein). Der Impostor tut so, als hätte er Aufgaben, und nutzt seine Werkzeuge.
    - **Beobachtungs-Aufgaben** — zählen, lesen, Uhrzeit ablesen: nutzen echte Orte im Raum
    - **Team-Aufgaben** — einige Aufgaben (einstellbar, Standard 1) gehören **zwei Crewmitgliedern zusammen**: Beide müssen an derselben Station scannen, erst dann zählt die Aufgabe. Der Partner bekommt eine Meldung, sobald der andere gescannt hat.
-4. **Meetings** — Jeder kann „Report" (Leiche gefunden) rufen; pro Spieler gibt es **1 Notfall-Meeting**, und nach jedem Meeting gilt eine kurze Abklingzeit. Persönliche Diskussion (Standard 2 Min), dann Abstimmung auf den Handys (Standard 45 s). Mehrheit fliegt raus, bei Gleichstand/Stimmen-Freiheit geht es weiter. Getaffte bestätigen auf dem Handy und werden Geister – oder lehnen mit „Nicht getaggt!“ ab; dann wird der Kill annulliert, der Kill-Cooldown des Impostors bleibt aber verbraucht.
+   - **Gemeinsame Aufgaben** — 1–2 Aufgaben (einstellbar, Standard 1), die **alle Crewmitglieder** haben (mit 🌍 markiert). Der Impostor kennt sie nicht — wer im Meeting nicht mitreden kann, fliegt auf. Seine Fake-Aufgaben enthalten sie nie.
+4. **Meetings** — **Leichen**: Getaffte hinterlassen an ihrer letzten Aufgaben-Station eine Leiche. „Report" erfordert, dass man zur Leiche geht und **deren Stations-QR scannt** (Leichen ohne bekannte Station können von jeder Station aus gemeldet werden). Pro Spieler gibt es **1 Notfall-Meeting** (von überall), und nach jedem Meeting gilt eine kurze Abklingzeit. Persönliche Diskussion (Standard 2 Min), dann Abstimmung auf den Handys (Standard 45 s). Mehrheit fliegt raus, bei Gleichstand/Stimmen-Freiheit geht es weiter. Getaffte bestätigen auf dem Handy und werden Geister – oder lehnen mit „Nicht getaggt!“ ab; dann wird der Kill annulliert, der Kill-Cooldown des Impostors bleibt aber verbraucht.
 5. **Spielende** — Sieger-Bildschirm mit Begründung, dann zurück zur Lobby für die nächste Runde (gleiche Spieler, neue Rollen).
 
 ## 🔧 Impostor-Werkzeuge
@@ -53,7 +55,7 @@ Der Laptop ist **kein Spieler**, sondern Server + Leitstand:
 
 ## ⚙️ Standard-Einstellungen
 
-1 Impostor · 4 Aufgaben pro Crew · 1 Team-Aufgabe · 12 Min Session · 2 Min Diskussion · 45 s Wahl · Sonderrollen aus · eigene Aufgaben (bis 20) optional mischbar
+1 Impostor · 4 Aufgaben pro Crew · 1 Team-Aufgabe · 1 gemeinsame Aufgabe · 12 Min Session · 2 Min Diskussion · 45 s Wahl · Sonderrollen aus · eigene Aufgaben (bis 20) optional mischbar
 
 ## 🛠️ Technik
 

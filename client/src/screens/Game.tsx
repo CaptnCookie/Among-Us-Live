@@ -29,21 +29,25 @@ export default function Game({
       ? t('roleDoctor')
       : room.you.special === 'sheriff'
         ? t('roleSheriff')
-        : isJester
-          ? t('roleJester')
-          : isImpostor
-            ? t('impostorYou')
-            : t('crewYou');
+        : room.you.special === 'scientist'
+          ? t('roleScientist')
+          : isJester
+            ? t('roleJester')
+            : isImpostor
+              ? t('impostorYou')
+              : t('crewYou');
   const roleGoal =
     room.you.special === 'doctor'
       ? t('doctorGoal')
       : room.you.special === 'sheriff'
         ? t('sheriffGoal')
-        : isJester
-          ? t('jesterGoal')
-          : isImpostor
-            ? t('impostorGoal')
-            : t('crewGoal');
+        : room.you.special === 'scientist'
+          ? t('scientistGoal')
+          : isJester
+            ? t('jesterGoal')
+            : isImpostor
+              ? t('impostorGoal')
+              : t('crewGoal');
   const [scanningTask, setScanningTask] = useState<Task | null>(null);
   const [tick, setTick] = useState(0);
   const [manualCode, setManualCode] = useState('');
@@ -51,6 +55,8 @@ export default function Game({
   const [tagged, setTagged] = useState(false);
   const [shieldTarget, setShieldTarget] = useState<string | null>(null);
   const [shootTarget, setShootTarget] = useState<string | null>(null);
+  const [reporting, setReporting] = useState(false);
+  const [vitalsResult, setVitalsResult] = useState<{ alive: string[]; dead: string[] } | null>(null);
   const hacked = !!room.hackUntil && room.hackUntil > Date.now();
   const hackWindowOpen = !!room.hackWindowUntil && room.hackWindowUntil > Date.now();
   const tagCooldownLeft = room.you.tagReadyAt
@@ -66,7 +72,11 @@ export default function Game({
   }, []);
 
   useEffect(() => {
-    if (room.phase !== 'playing') setTagged(false);
+    if (room.phase !== 'playing') {
+      setTagged(false);
+      setReporting(false);
+      setVitalsResult(null);
+    }
   }, [room.phase]);
 
   useEffect(() => {
@@ -145,6 +155,28 @@ export default function Game({
     socket.emit('tag:deny', () => setTagged(false));
   };
 
+  const sendReport = (code: string) => {
+    socket.emit('meeting:call', 'report', code.trim(), (res: { ok: boolean; error?: string }) => {
+      if (res.ok) {
+        setReporting(false);
+        setManualCode('');
+      } else {
+        const key = `err_${res.error ?? ''}`;
+        notify(t(key) === key ? t('err_default') : t(key));
+      }
+    });
+  };
+
+  const checkVitals = () => {
+    socket.emit('vitals:check', (res: { ok: boolean; data?: { alive: string[]; dead: string[] }; error?: string }) => {
+      if (res.ok && res.data) setVitalsResult(res.data);
+      else {
+        const key = `err_${res.error ?? ''}`;
+        notify(t(key) === key ? t('err_default') : t(key));
+      }
+    });
+  };
+
   const openTasks = room.you.tasks.filter((task) => !task.done);
   const doneCount = room.you.tasks.length - openTasks.length;
 
@@ -182,6 +214,7 @@ export default function Game({
                 <div className="station">{task.stationId}</div>
                 <div>
                   <div>{task.text[lang]}</div>
+                  {task.common && <div className="muted">🌍 {t('commonTaskMark')}</div>}
                   {task.coop && !task.done && task.scannedBy && task.scannedBy.length > 0 && (
                     <div className="muted">{t('coopWaiting')}</div>
                   )}
@@ -342,6 +375,25 @@ export default function Game({
         </>
       )}
 
+      {room.you.special === 'scientist' && !room.you.ghost && (
+        <>
+          <h2>{t('vitalsTitle')}</h2>
+          {vitalsResult && (
+            <div className="panel">
+              <div>✅ {t('vitalsAlive')}: {vitalsResult.alive.join(', ') || '—'}</div>
+              <div>💀 {t('vitalsDead')}: {vitalsResult.dead.join(', ') || '—'}</div>
+            </div>
+          )}
+          {room.you.vitalsLeft > 0 ? (
+            <button className="btn info" onClick={checkVitals}>
+              {t('vitalsCheck')} ({room.you.vitalsLeft})
+            </button>
+          ) : (
+            <p className="muted">{t('vitalsEmpty')}</p>
+          )}
+        </>
+      )}
+
       {isJester && !room.you.ghost && (
         <div className="panel center">
           <strong>{t('jesterGoal')}</strong>
@@ -351,7 +403,7 @@ export default function Game({
       {!room.you.ghost && room.phase === 'playing' && (
         <div style={{ position: 'fixed', bottom: 12, left: 12, right: 12, maxWidth: 528, margin: '0 auto' }}>
           <div className="row">
-            <button className="btn danger" style={{ margin: 0 }} onClick={() => callMeeting('report')}>
+            <button className="btn danger" style={{ margin: 0 }} onClick={() => setReporting(true)}>
               {t('report')}
             </button>
             <button className="btn" style={{ margin: 0 }} onClick={() => callMeeting('emergency')}>
@@ -370,6 +422,30 @@ export default function Game({
               {Math.max(0, Math.ceil(((room.hackUntil ?? 0) - Date.now()) / 1000))}s
             </div>
           </div>
+        </div>
+      )}
+
+      {reporting && (
+        <div className="panel">
+          <p>{t('reportScanHint')}</p>
+          <QRScanner
+            onResult={(code) => sendReport(code)}
+            onError={(message) => notify(message)}
+          />
+          <div className="row">
+            <input
+              className="input"
+              placeholder={stationCode('A')}
+              value={manualCode}
+              onChange={(e) => setManualCode(e.target.value.toUpperCase())}
+            />
+            <button className="btn info" style={{ width: 'auto', margin: 0 }} onClick={() => sendReport(manualCode)}>
+              {t('submit')}
+            </button>
+          </div>
+          <button className="btn ghostbtn" onClick={() => setReporting(false)}>
+            {t('cancel')}
+          </button>
         </div>
       )}
 
