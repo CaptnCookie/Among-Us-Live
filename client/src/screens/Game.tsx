@@ -202,13 +202,13 @@ export default function Game({
   return (
     <div>
       <div className={`role-banner ${isImpostor ? 'impostor' : 'crew'}`}>
-        <div style={{ display: 'flex', justifyContent: 'center' }}>
+        <div className="role-figure">
           <Crewmate color={room.players.find((p) => p.id === room.you.id)?.color ?? 0} ghost={room.you.ghost} size={64} float />
         </div>
         <strong>{roleTitle}</strong>
         <div className="muted">{roleGoal}</div>
         {isImpostor && (
-          <div style={{ marginTop: 6 }}>
+          <div className="role-impostors">
             {t('impostorsAre')}{' '}
             {room.players
               .filter((p) => p.role === 'impostor' && p.id !== room.you.id)
@@ -226,6 +226,7 @@ export default function Game({
             {t('yourTasks')} ({doneCount}/{room.you.tasks.length})
           </h2>
           {openTasks.length === 0 && <p className="center muted">{t('allDone')}</p>}
+          <div className="task-list">
           {room.you.tasks.map((task) => {
             const locked = !!task.lockedUntil && task.lockedUntil > Date.now();
             return (
@@ -246,6 +247,7 @@ export default function Game({
               </div>
             );
           })}
+          </div>
         </>
       )}
 
@@ -450,16 +452,7 @@ export default function Game({
       )}
 
       {!room.you.ghost && room.phase === 'playing' && (
-        <div
-          style={{
-            position: 'fixed',
-            bottom: 'max(12px, env(safe-area-inset-bottom))',
-            left: 12,
-            right: 12,
-            maxWidth: 528,
-            margin: '0 auto',
-          }}
-        >
+        <div className="game-bottombar">
           <div className="row">
             <button className="btn danger" style={{ margin: 0 }} onClick={() => setReporting(true)}>
               {t('report')}
