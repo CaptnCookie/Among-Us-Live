@@ -5,6 +5,7 @@ import { socket } from '../socket';
 import { sound } from '../sound';
 import Crewmate from '../components/Crewmate';
 import { QRScanner } from '../components/QRScanner';
+import SpaceShooter from '../components/SpaceShooter';
 import type { Notify } from '../App';
 
 type T = (key: string) => string;
@@ -45,11 +46,20 @@ export default function Game({
             ? t('impostorGoal')
             : t('crewGoal');
   const [scanningTask, setScanningTask] = useState<Task | null>(null);
+  const [tick, setTick] = useState(0);
   const [manualCode, setManualCode] = useState('');
   const [tagTarget, setTagTarget] = useState<string | null>(null);
   const [tagged, setTagged] = useState(false);
   const [shieldTarget, setShieldTarget] = useState<string | null>(null);
   const [shootTarget, setShootTarget] = useState<string | null>(null);
+  const [shooting, setShooting] = useState(false);
+  const hacked = !!room.hackUntil && room.hackUntil > Date.now();
+  const isCrew = room.you.role === 'crew';
+
+  useEffect(() => {
+    const id = setInterval(() => setTick((x) => x + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
 
   useEffect(() => {
     const onTagged = () => {
@@ -163,6 +173,11 @@ export default function Game({
           <button className="btn danger" onClick={() => sabotage('lock')}>
             {t('lockTask')}
           </button>
+          {room.you.hackCode && (
+            <p className="muted">
+              {t('hackCodeHint')} <strong style={{ fontSize: '1.4rem', letterSpacing: '0.2em' }}>{room.you.hackCode}</strong>
+            </p>
+          )}
           <h2>{t('tagPlayer')}</h2>
           <p className="muted">{t('tagHint')}</p>
           {room.players
@@ -264,6 +279,37 @@ export default function Game({
               {t('emergency')}
             </button>
           </div>
+        </div>
+      )}
+
+      {hacked && !shooting && (
+        <div className="overlay-center">
+          <div className="panel center hacked-banner">
+            <h2>{t('hackedTitle')}</h2>
+            <p>{t('hackedBlocks')}</p>
+            <div style={{ fontSize: '2rem', fontWeight: 900 }}>
+              {Math.max(0, Math.ceil(((room.hackUntil ?? 0) - Date.now()) / 1000))}s
+            </div>
+            {isCrew && !room.you.ghost && (
+              <button className="btn primary" onClick={() => setShooting(true)}>
+                {t('defendLaptop')}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {hacked && shooting && (
+        <div className="overlay-center">
+          <SpaceShooter
+            t={t}
+            onWin={() => {
+              socket.emit('hack:fix', (res: { ok: boolean }) => {
+                setShooting(false);
+                if (res.ok) notify(t('hackFixed'));
+              });
+            }}
+            onClose={() => setShooting(false)}
+          />
         </div>
       )}
 

@@ -15,6 +15,7 @@ import Game from './screens/Game';
 import Meeting from './screens/Meeting';
 import GameOver from './screens/GameOver';
 import QrSheet from './screens/QrSheet';
+import HostScreen from './screens/HostScreen';
 
 export type Notify = (message: string) => void;
 
@@ -146,6 +147,10 @@ export default function App() {
 
   if (window.location.pathname === '/qr-sheet') {
     return <QrSheet lang={lang} setLang={setLang} />;
+  }
+
+  if (window.location.pathname === '/host') {
+    return <HostScreen t={t} lang={lang} />;
   }
 
   const leave = () => {

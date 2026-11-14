@@ -372,3 +372,26 @@ test('host can return the finished game to the lobby', () => {
   assert.equal(room.phase, 'playing');
   assert.ok(room.players.every((p) => p.role !== null), 'a new game can start from the lobby');
 });
+
+test('laptop hack blocks tasks until a crew member fixes it', () => {
+  const room = makeRoom(4);
+  room.start();
+  const crew = crewOf(room)[0];
+  const task = room.tasks.find((t) => t.assignedTo === crew.id)!;
+
+  assert.throws(() => room.pressHack('0000'), /NO_HACK_WINDOW/, 'no hack outside a window');
+  room.hackWindowUntil = Date.now() + 10000;
+  assert.throws(() => room.pressHack('0000'), /WRONG_HACK_CODE/);
+  assert.ok(/^[0-9]{4}$/.test(room.hackCode), 'impostor gets a 4-digit code');
+
+  room.pressHack(room.hackCode);
+  assert.equal(room.hackWindowUntil, null);
+  assert.ok(room.hackUntil && room.hackUntil > Date.now(), 'hack is active');
+  assert.throws(() => room.completeTask(crew.id, task.id, stationCode(task.stationId)), /HACK_ACTIVE/);
+
+  assert.throws(() => room.fixHack('pX'), /NOT_CREW/);
+  room.fixHack(crew.id);
+  assert.equal(room.hackUntil, null);
+  room.completeTask(crew.id, task.id, stationCode(task.stationId));
+  assert.ok(task.done, 'tasks work again after the hack is repelled');
+});

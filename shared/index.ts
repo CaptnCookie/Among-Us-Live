@@ -51,6 +51,18 @@ export type GameSettings = {
   customTasks: string[];
 };
 
+export type HostView = {
+  code: string;
+  phase: GamePhase;
+  players: { id: string; name: string; color: number; ghost: boolean; connected: boolean; isHost: boolean }[];
+  settings: GameSettings;
+  taskProgress: { done: number; total: number };
+  sessionEndsAt: number | null;
+  alarmFixStation: string | null;
+  hackWindowUntil: number | null;
+  hackUntil: number | null;
+};
+
 export type RoomView = {
   code: string;
   phase: GamePhase;
@@ -68,6 +80,7 @@ export type RoomView = {
     canShield: boolean;
     canShoot: boolean;
     shieldTargetId: string | null;
+    hackCode: string | null;
   };
   stationLabels: string[];
   taskProgress: { done: number; total: number };
@@ -80,6 +93,8 @@ export type RoomView = {
   } | null;
   voteResult: { ejected: string | null; tally: VoteTally } | null;
   alarmFixStation: string | null;
+  hackWindowUntil: number | null;
+  hackUntil: number | null;
   winner: Winner | null;
   winReason: WinReason | null;
   sessionEndsAt: number | null;
@@ -95,6 +110,9 @@ export type ClientToServer = {
   'task:complete': (taskId: string, stationCode: string, cb?: (res: Ok<RoomView>) => void) => void;
   'sabotage:trigger': (type: SabotageType, cb?: (res: Ok<RoomView>) => void) => void;
   'sabotage:fix': (stationCode: string, cb?: (res: Ok<RoomView>) => void) => void;
+  'hack:press': (code: string, cb?: (res: Ok<RoomView>) => void) => void;
+  'hack:fix': (cb?: (res: Ok<RoomView>) => void) => void;
+  'host:attach': (code: string, cb?: (res: Ok<HostView>) => void) => void;
   'game:lobby': (cb?: (res: Ok<RoomView>) => void) => void;
   'tag:player': (targetId: string, cb?: (res: Ok<RoomView>) => void) => void;
   'tag:confirm': (cb?: (res: Ok<RoomView>) => void) => void;

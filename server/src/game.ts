@@ -1,6 +1,7 @@
 import {
   DEFAULT_SETTINGS,
   QR_PREFIX,
+  type HostView,
   STATIONS,
   stationCode,
   type GamePhase,
@@ -19,6 +20,8 @@ import { randomUUID } from 'node:crypto';
 import type { Server, Socket } from 'socket.io';
 
 const LOCK_SECONDS = 60;
+const HACK_SECONDS = 30;
+const HACK_WINDOW_SECONDS = 12;
 const EJECTION_BROADCAST_MS = 5000;
 
 function makeCode(): string {
@@ -57,6 +60,9 @@ export class Room {
   shieldTargetId: string | null = null;
   shieldUsed = false;
   sheriffShotUsed = false;
+  hackWindowUntil: number | null = null;
+  hackUntil: number | null = null;
+  hackCode = '';
   private timers: NodeJS.Timeout[] = [];
 
   constructor(public io: Server, code: string) {
@@ -176,6 +182,9 @@ export class Room {
     this.shieldTargetId = null;
     this.shieldUsed = false;
     this.sheriffShotUsed = false;
+    this.hackWindowUntil = null;
+    this.hackUntil = null;
+    this.hackCode = String(Math.floor(1000 + Math.random() * 9000));
     this.sessionEndsAt = Date.now() + this.settings.sessionSeconds * 1000;
     this.scheduleSessionEnd();
   }
@@ -187,6 +196,28 @@ export class Room {
     this.timers.push(setTimeout(() => {
       if (this.phase === 'playing') this.finish('impostor', 'timer');
     }, ms + 100));
+    this.scheduleHackWindow();
+  }
+
+  private scheduleHackWindow(): void {
+    const delay = 40000 + Math.floor(Math.random() * 30000);
+    this.timers.push(
+      setTimeout(() => {
+        if (this.phase !== 'playing') return;
+        this.hackWindowUntil = Date.now() + HACK_WINDOW_SECONDS * 1000;
+        this.io.to(this.code).emit('hack:window', this.hackWindowUntil);
+        broadcast(this.io, this);
+        this.timers.push(
+          setTimeout(() => {
+            if (this.hackWindowUntil && Date.now() >= this.hackWindowUntil) {
+              this.hackWindowUntil = null;
+              broadcast(this.io, this);
+            }
+            if (this.phase === 'playing') this.scheduleHackWindow();
+          }, HACK_WINDOW_SECONDS * 1000 + 100),
+        );
+      }, delay),
+    );
   }
 
   clearTimers(): void {
@@ -241,6 +272,7 @@ export class Room {
 
   completeTask(playerId: string, taskId: string, stationCodeStr: string): void {
     if (this.alarmFixStation) throw new Error('ALARM_ACTIVE');
+    if (this.hackUntil && this.hackUntil > Date.now()) throw new Error('HACK_ACTIVE');
     const task = this.tasks.find((t) => t.id === taskId);
     if (!task || task.assignedTo !== playerId) throw new Error('NOT_YOUR_TASK');
     if (task.done) throw new Error('ALREADY_DONE');
@@ -294,6 +326,45 @@ export class Room {
     this.alarmFixStation = null;
   }
 
+  pressHack(code: string): void {
+    if (this.phase !== 'playing') throw new Error('NOT_PLAYING');
+    if (!this.hackWindowUntil || this.hackWindowUntil <= Date.now()) throw new Error('NO_HACK_WINDOW');
+    if (this.hackUntil && this.hackUntil > Date.now()) throw new Error('HACK_ACTIVE');
+    if (code !== this.hackCode) throw new Error('WRONG_HACK_CODE');
+    this.hackWindowUntil = null;
+    this.hackUntil = Date.now() + HACK_SECONDS * 1000;
+  }
+
+  fixHack(playerId: string): void {
+    const p = this.players.find((x) => x.id === playerId);
+    if (!p || p.role !== 'crew' || p.ghost) throw new Error('NOT_CREW');
+    if (this.phase !== 'playing') throw new Error('NOT_PLAYING');
+    if (!this.hackUntil || this.hackUntil <= Date.now()) throw new Error('NO_HACK');
+    this.hackUntil = null;
+  }
+
+  hostView(): HostView {
+    const now = Date.now();
+    return {
+      code: this.code,
+      phase: this.phase,
+      players: this.players.map((x) => ({
+        id: x.id,
+        name: x.name,
+        color: x.color,
+        ghost: x.ghost,
+        connected: x.connected,
+        isHost: x.isHost,
+      })),
+      settings: this.settings,
+      taskProgress: { done: this.tasks.filter((t) => t.done).length, total: this.tasks.length },
+      sessionEndsAt: this.sessionEndsAt,
+      alarmFixStation: this.alarmFixStation,
+      hackWindowUntil: this.hackWindowUntil,
+      hackUntil: this.hackUntil && this.hackUntil > now ? this.hackUntil : null,
+    };
+  }
+
   backToLobby(byId: string): void {
     if (byId !== this.hostId) throw new Error('ONLY_HOST');
     if (this.phase === 'lobby') throw new Error('ONLY_IN_LOBBY');
@@ -306,6 +377,8 @@ export class Room {
     this.winner = null;
     this.winReason = null;
     this.alarmFixStation = null;
+    this.hackWindowUntil = null;
+    this.hackUntil = null;
     this.sessionEndsAt = null;
     this.discussionEndsAt = null;
     this.votingEndsAt = null;
@@ -458,6 +531,7 @@ export class Room {
   view(forId: string): RoomView {
     const p = this.players.find((x) => x.id === forId);
     const isImpostor = p?.role === 'impostor';
+    const now = Date.now();
     return {
       code: this.code,
       phase: this.phase,
@@ -481,6 +555,7 @@ export class Room {
         canShoot:
           p?.special === 'sheriff' && !p.ghost && this.phase === 'playing' && !this.sheriffShotUsed,
         shieldTargetId: p?.special === 'doctor' ? this.shieldTargetId : null,
+        hackCode: isImpostor ? this.hackCode : null,
       },
       stationLabels: STATIONS.map((s) => s.label),
       taskProgress: { done: this.tasks.filter((t) => t.done).length, total: this.tasks.length },
@@ -495,6 +570,8 @@ export class Room {
         : null,
       voteResult: this.voteResult,
       alarmFixStation: this.alarmFixStation,
+      hackWindowUntil: this.hackWindowUntil,
+      hackUntil: this.hackUntil && this.hackUntil > now ? this.hackUntil : null,
       winner: this.winner,
       winReason: this.winReason,
       sessionEndsAt: this.phase === 'playing' ? this.sessionEndsAt : null,
@@ -547,6 +624,7 @@ export function broadcast(io: Server, room: Room): void {
   for (const player of room.players) {
     if (player.connected) io.to(player.id).emit('room:update', room.view(player.id));
   }
+  io.to(`${room.code}:host`).emit('host:update', room.hostView());
 }
 
 export function registerGameHandlers(io: Server): void {
@@ -637,6 +715,40 @@ export function registerGameHandlers(io: Server): void {
         room.fixAlarm(socket.id, String(code));
       }),
     );
+
+    socket.on('hack:press', (code, cb) => {
+      const target = room ?? manager.get(socket.data.hostCode ?? '');
+      if (!target) {
+        cb?.({ ok: false, error: 'NO_ROOM' });
+        return;
+      }
+      try {
+        target.pressHack(String(code));
+        broadcast(io, target);
+        cb?.({ ok: true, data: target.hostView() });
+      } catch (err) {
+        cb?.({ ok: false, error: err instanceof Error ? err.message : 'UNKNOWN_ERROR' });
+      }
+    });
+
+    socket.on('hack:fix', (cb) =>
+      respond(cb, () => {
+        if (!room) throw new Error('NO_ROOM');
+        room.fixHack(socket.id);
+      }),
+    );
+
+    socket.on('host:attach', (code, cb) => {
+      const target = manager.get(String(code ?? '').toUpperCase());
+      if (!target) {
+        cb?.({ ok: false, error: 'ROOM_NOT_FOUND' });
+        return;
+      }
+      socket.join(target.code);
+      socket.join(`${target.code}:host`);
+      socket.data.hostCode = target.code;
+      cb?.({ ok: true, data: target.hostView() });
+    });
 
     socket.on('game:lobby', (cb) =>
       respond(cb, () => {
