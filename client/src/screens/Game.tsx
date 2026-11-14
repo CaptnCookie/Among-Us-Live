@@ -31,7 +31,9 @@ export default function Game({
         ? t('roleSheriff')
         : room.you.special === 'scientist'
           ? t('roleScientist')
-          : isJester
+          : room.you.special === 'guard'
+            ? t('roleGuard')
+            : isJester
             ? t('roleJester')
             : isImpostor
               ? t('impostorYou')
@@ -43,7 +45,9 @@ export default function Game({
         ? t('sheriffGoal')
         : room.you.special === 'scientist'
           ? t('scientistGoal')
-          : isJester
+          : room.you.special === 'guard'
+            ? t('guardGoal')
+            : isJester
             ? t('jesterGoal')
             : isImpostor
               ? t('impostorGoal')
@@ -57,6 +61,7 @@ export default function Game({
   const [shootTarget, setShootTarget] = useState<string | null>(null);
   const [reporting, setReporting] = useState(false);
   const [vitalsResult, setVitalsResult] = useState<{ alive: string[]; dead: string[] } | null>(null);
+  const [guardLog, setGuardLog] = useState<{ name: string; stationId: string; at: number }[] | null>(null);
   const hacked = !!room.hackUntil && room.hackUntil > Date.now();
   const hackWindowOpen = !!room.hackWindowUntil && room.hackWindowUntil > Date.now();
   const tagCooldownLeft = room.you.tagReadyAt
@@ -76,6 +81,7 @@ export default function Game({
       setTagged(false);
       setReporting(false);
       setVitalsResult(null);
+      setGuardLog(null);
     }
   }, [room.phase]);
 
@@ -173,6 +179,16 @@ export default function Game({
   const checkVitals = () => {
     socket.emit('vitals:check', (res: { ok: boolean; data?: { alive: string[]; dead: string[] }; error?: string }) => {
       if (res.ok && res.data) setVitalsResult(res.data);
+      else {
+        const key = `err_${res.error ?? ''}`;
+        notify(t(key) === key ? t('err_default') : t(key));
+      }
+    });
+  };
+
+  const fetchGuardLog = () => {
+    socket.emit('guard:log', (res: { ok: boolean; data?: { name: string; stationId: string; at: number }[]; error?: string }) => {
+      if (res.ok && res.data) setGuardLog(res.data);
       else {
         const key = `err_${res.error ?? ''}`;
         notify(t(key) === key ? t('err_default') : t(key));
@@ -393,6 +409,34 @@ export default function Game({
             </button>
           ) : (
             <p className="muted">{t('vitalsEmpty')}</p>
+          )}
+        </>
+      )}
+
+      {room.you.special === 'guard' && !room.you.ghost && (
+        <>
+          <h2>{t('guardTitle')}</h2>
+          {guardLog && (
+            <div className="panel">
+              {guardLog.length === 0 ? (
+                <div className="muted">{t('guardEmpty')}</div>
+              ) : (
+                guardLog.map((entry, i) => (
+                  <div key={i}>
+                    <strong>{entry.name}</strong> @ {entry.stationId}
+                    {' \u2014 '}
+                    {t('guardAgo').replace('{s}', String(Math.max(0, Math.floor((Date.now() - entry.at) / 1000))))}
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+          {room.you.guardLeft > 0 ? (
+            <button className="btn info" onClick={fetchGuardLog}>
+              {t('guardCheck')} ({room.you.guardLeft})
+            </button>
+          ) : (
+            <p className="muted">{t('err_NO_GUARD_LEFT')}</p>
           )}
         </>
       )}

@@ -1,10 +1,10 @@
 export type Lang = 'en' | 'de';
 
 export type Role = 'crew' | 'impostor' | 'jester';
-export type Special = 'doctor' | 'sheriff' | 'scientist';
+export type Special = 'doctor' | 'sheriff' | 'scientist' | 'guard';
 export type OptionalRole = Special | 'jester';
 export type Winner = Role;
-export const OPTIONAL_ROLES: OptionalRole[] = ['jester', 'doctor', 'sheriff', 'scientist'];
+export const OPTIONAL_ROLES: OptionalRole[] = ['jester', 'doctor', 'sheriff', 'scientist', 'guard'];
 
 export type PlayerState = {
   id: string;
@@ -96,6 +96,8 @@ export type RoomView = {
     canShoot: boolean;
     canVitals: boolean;
     vitalsLeft: number;
+    canGuard: boolean;
+    guardLeft: number;
     shieldTargetId: string | null;
     hackCode: string | null;
     tagReadyAt: number | null;

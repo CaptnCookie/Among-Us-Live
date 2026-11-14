@@ -298,7 +298,9 @@ export default function App() {
                       ? t('roleSheriff')
                       : room.you.special === 'scientist'
                         ? t('roleScientist')
-                        : t('crewYou')
+                        : room.you.special === 'guard'
+                          ? t('roleGuard')
+                          : t('crewYou')
             }
             goal={
               room.you.role === 'impostor'
@@ -311,7 +313,9 @@ export default function App() {
                       ? t('sheriffGoal')
                       : room.you.special === 'scientist'
                         ? t('scientistGoal')
-                        : t('crewGoal')
+                        : room.you.special === 'guard'
+                          ? t('guardGoal')
+                          : t('crewGoal')
             }
             onDone={() => setShowReveal(false)}
           />

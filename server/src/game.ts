@@ -77,7 +77,9 @@ export class Room {
   meetingCooldownUntil = 0;
   sabotageReadyAt = 0;
   corpses: { playerId: string; stationId: string | null }[] = [];
+  visits: { playerId: string; stationId: string; at: number }[] = [];
   vitalsUsed = 0;
+  guardUsed = 0;
   onEmpty: (() => void) | null = null;
   emptySince: number | null = null;
   private timers: NodeJS.Timeout[] = [];
@@ -334,7 +336,9 @@ export class Room {
       if (p.role === 'impostor') this.tagReadyAt.set(p.id, Date.now() + this.settings.killCooldownSeconds * 1000);
     }
     this.corpses = [];
+    this.visits = [];
     this.vitalsUsed = 0;
+    this.guardUsed = 0;
     this.sessionEndsAt = Date.now() + this.settings.sessionSeconds * 1000;
     this.scheduleSessionEnd();
   }
@@ -485,6 +489,7 @@ export class Room {
     if (stationId !== task.stationId) throw new Error('WRONG_STATION');
     const player = this.players.find((x) => x.id === playerId);
     if (player) player.lastStationId = task.stationId;
+    this.recordVisit(playerId, task.stationId);
     if (task.coop) {
       task.scannedBy = task.scannedBy ?? [];
       if (!task.scannedBy.includes(playerId)) task.scannedBy.push(playerId);
@@ -496,6 +501,24 @@ export class Room {
     }
     task.done = true;
     this.checkWin();
+  }
+
+  recordVisit(playerId: string, stationId: string): void {
+    this.visits.push({ playerId, stationId, at: Date.now() });
+    if (this.visits.length > 100) this.visits.splice(0, this.visits.length - 100);
+  }
+
+  useGuardLog(playerId: string): { name: string; stationId: string; at: number }[] {
+    const p = this.players.find((x) => x.id === playerId);
+    if (!p || p.special !== 'guard' || p.ghost) throw new Error('NOT_GUARD');
+    if (this.phase !== 'playing') throw new Error('NOT_PLAYING');
+    if (this.guardUsed >= 1) throw new Error('NO_GUARD_LEFT');
+    this.guardUsed++;
+    return this.visits.slice(-12).reverse().map((v) => ({
+      name: this.players.find((x) => x.id === v.playerId)?.name ?? '?',
+      stationId: v.stationId,
+      at: v.at,
+    }));
   }
 
   assertImpostor(playerId: string): void {
@@ -548,6 +571,7 @@ export class Room {
     if (!this.alarmFixStation) throw new Error('NO_ALARM');
     const stationId = this.parseStation(stationCodeStr);
     if (stationId !== this.alarmFixStation) throw new Error('WRONG_STATION');
+    this.recordVisit(playerId, stationId);
     this.alarmFixStation = null;
   }
 
@@ -618,7 +642,9 @@ export class Room {
     this.meetingCooldownUntil = 0;
     this.sabotageReadyAt = 0;
     this.corpses = [];
+    this.visits = [];
     this.vitalsUsed = 0;
+    this.guardUsed = 0;
     this.sessionEndsAt = null;
     this.discussionEndsAt = null;
     this.votingEndsAt = null;
@@ -860,6 +886,8 @@ export class Room {
           p?.special === 'sheriff' && !p.ghost && this.phase === 'playing' && !this.sheriffShotUsed,
         canVitals: p?.special === 'scientist' && !p.ghost && this.phase === 'playing' && this.vitalsUsed < 3,
         vitalsLeft: p?.special === 'scientist' ? Math.max(0, 3 - this.vitalsUsed) : 0,
+        canGuard: p?.special === 'guard' && !p.ghost && this.phase === 'playing' && this.guardUsed < 1,
+        guardLeft: p?.special === 'guard' ? Math.max(0, 1 - this.guardUsed) : 0,
         shieldTargetId: p?.special === 'doctor' ? this.shieldTargetId : null,
         hackCode: isImpostor ? this.hackCode : null,
         tagReadyAt: isImpostor ? this.tagReadyAt.get(forId) ?? null : null,
@@ -1160,6 +1188,20 @@ export function registerGameHandlers(io: Server): void {
         if (reason === 'report') room.reportBody(socket.id, String(arg ?? ''));
         else room.callMeeting(socket.id, 'emergency');
       });
+    });
+
+    socket.on('guard:log', (cb) => {
+      if (!room) {
+        cb?.({ ok: false, error: 'NO_ROOM' });
+        return;
+      }
+      try {
+        const data = room.useGuardLog(socket.id);
+        broadcast(io, room);
+        cb?.({ ok: true, data });
+      } catch (err) {
+        cb?.({ ok: false, error: err instanceof Error ? err.message : 'UNKNOWN_ERROR' });
+      }
     });
 
     socket.on('vitals:check', (cb) => {

@@ -877,6 +877,23 @@ test('lock sabotage skips already locked tasks', () => {
   assert.equal(locked.length, 2, 'second lock must hit a different, unlocked task');
 });
 
+test('guard records station visits and can view the log once per game', () => {
+  const room = makeRoom(4, { enabledSpecials: ['guard'] });
+  room.start();
+  const guard = room.players.find((p) => p.special === 'guard');
+  assert.ok(guard, 'guard role assigned');
+  const crew = crewOf(room).find((p) => p.id !== guard!.id)!;
+  const task = room.tasks.find((t) => t.assignedTo === crew.id && !t.fake)!;
+  room.completeTask(crew.id, task.id, stationCode(task.stationId));
+  const log = room.useGuardLog(guard.id);
+  assert.equal(log.length, 1);
+  assert.equal(log[0].name, crew.name);
+  assert.equal(log[0].stationId, task.stationId);
+  assert.throws(() => room.useGuardLog(guard.id), /NO_GUARD_LEFT/);
+  const other = room.players.find((p) => p.id !== guard.id)!;
+  assert.throws(() => room.useGuardLog(other.id), /NOT_GUARD/);
+});
+
 test('a freshly created empty room survives sweeps until the close grace period', () => {
   const room = new Room(io, 'GRACE');
   let empties = 0;
