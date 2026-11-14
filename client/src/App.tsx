@@ -53,7 +53,12 @@ export default function App() {
   }, [lang]);
 
   useEffect(() => {
+    const qrRoom = new URLSearchParams(window.location.search).get('room')?.toUpperCase();
     const saved = loadSession();
+    if (qrRoom) {
+      if (saved && saved.code !== qrRoom) saveSession(null);
+      return;
+    }
     if (saved?.token) {
       socket.emit('room:resume', saved.token, (res: { ok: boolean }) => {
         if (!res.ok) saveSession(null);
@@ -74,8 +79,8 @@ export default function App() {
         setShowReveal(true);
         sound.play('reveal');
       }
-      if (view.phase === 'playing') sound.startMusic();
-      else sound.stopMusic();
+      if (view.phase === 'gameover') sound.stopMusic();
+      else sound.startMusic();
       if (view.phase === 'gameover' && prevPhase.current !== 'gameover') {
         const you = view.players.find((p) => p.id === view.you.id);
         const role = you?.role;
@@ -110,6 +115,7 @@ export default function App() {
       saveSession(null);
       setRoom(null);
       sound.stopAlarm();
+      sound.stopMusic();
     };
     const onDisconnect = () => setDisconnected(true);
     const onConnect = () => setDisconnected(false);
@@ -158,6 +164,7 @@ export default function App() {
     saveSession(null);
     setRoom(null);
     sound.stopAlarm();
+    sound.stopMusic();
   };
 
   const alarmActive = !!room?.alarmFixStation;

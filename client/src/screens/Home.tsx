@@ -32,7 +32,7 @@ export default function Home({
   const create = () => {
     if (!name.trim()) return notify(t('yourName'));
     saveName();
-    socket.emit('room:create', (res: { ok: boolean; error?: string }) => {
+    socket.emit('room:create', name.trim(), (res: { ok: boolean; error?: string }) => {
       if (!res.ok) notify(errText(res.error));
     });
   };

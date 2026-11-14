@@ -47,7 +47,7 @@ try {
   const p2 = connect();
   const p3 = connect();
 
-  const created = await emit(host, 'room:create');
+  const created = await emit(host, 'room:create', 'Host');
   check('room:create ok', created.ok);
   const code = created.data?.code;
 
@@ -110,7 +110,7 @@ try {
   check('crew win after all tasks', !!finalView && finalView.winner === 'crew');
 
   // --- scenario 2: meeting flow + tag -> ghost -> impostor parity win ---
-  const created2 = await emit(host, 'room:create');
+  const created2 = await emit(host, 'room:create', 'Host');
   check('room:create #2 ok', created2.ok);
   const code2 = created2.data.code;
 
@@ -148,7 +148,7 @@ try {
   check('tag -> ghost -> impostor parity win', confirmRes.ok && confirmRes.data.phase === 'gameover' && confirmRes.data.winner === 'impostor');
 
   // --- scenario 3: resume with token after reconnect ---
-  const created3 = await emit(host, 'room:create');
+  const created3 = await emit(host, 'room:create', 'Host');
   check('room:create #3 ok', created3.ok);
   const token3 = created3.data.yourToken;
   check('token issued', !!token3);

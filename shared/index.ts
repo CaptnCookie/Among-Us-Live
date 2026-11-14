@@ -101,7 +101,7 @@ export type RoomView = {
 };
 
 export type ClientToServer = {
-  'room:create': (cb: (res: Ok<RoomView>) => void) => void;
+  'room:create': (name: string, cb: (res: Ok<RoomView>) => void) => void;
   'room:join': (code: string, name: string, cb: (res: Ok<RoomView>) => void) => void;
   'room:leave': () => void;
   'room:resume': (token: string, cb: (res: Ok<RoomView>) => void) => void;

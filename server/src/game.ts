@@ -644,11 +644,11 @@ export function registerGameHandlers(io: Server): void {
       }
     };
 
-    socket.on('room:create', (cb) =>
+    socket.on('room:create', (rawName, cb) =>
       respond(cb, () => {
         room = manager.create();
         socket.join(room.code);
-        const name = `Player ${Math.floor(Math.random() * 90 + 10)}`;
+        const name = String(rawName ?? '').trim().slice(0, 20) || `Player ${Math.floor(Math.random() * 90 + 10)}`;
         const token = room.addPlayer(socket.id, name, true);
         manager.track(token, room.code);
       }),
