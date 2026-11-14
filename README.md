@@ -6,6 +6,8 @@ scanning QR codes placed around the play area, and one or more impostors sabotag
 via phone and eliminate crewmates by tagging them. Meetings and voting happen on
 the phones. Fully automated game flow — no moderator needed.
 
+Das komplette Spielkonzept findest du in [CONCEPT.md](CONCEPT.md).
+
 ## Features (prototype)
 
 - Rooms with a 4-letter join code (works over local network or internet)
