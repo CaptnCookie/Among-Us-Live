@@ -886,6 +886,28 @@ test('lock sabotage skips already locked tasks', () => {
   assert.equal(locked.length, 2, 'second lock must hit a different, unlocked task');
 });
 
+test('host view reveals ghosts only after a meeting resolves', () => {
+  const room = makeRoom(4);
+  room.start();
+  const impostor = impostorOf(room);
+  const victim = room.players.find((p) => p.role === 'crew')!;
+  room.tagImpostorAction(impostor.id, victim.id);
+  room.confirmTag(victim.id);
+  assert.ok(victim.ghost, 'victim is a ghost after confirming');
+  assert.ok(
+    !room.hostView().players.find((p) => p.id === victim.id)!.ghost,
+    'ghost is hidden on the dashboard before the meeting resolves',
+  );
+  const voter = room.players.find((p) => !p.ghost && p.id !== impostor.id)!;
+  room.skipDiscussion(voter.id);
+  for (const p of room.players.filter((x) => !x.ghost)) room.castVote(p.id, null);
+  assert.equal(room.phase, 'playing');
+  assert.ok(
+    room.hostView().players.find((p) => p.id === victim.id)!.ghost,
+    'ghost is revealed on the dashboard after the meeting',
+  );
+});
+
 test('orphaned common task copies are dropped instead of duplicated onto other crew', () => {
   const room = makeRoom(4, { commonTasks: 1, tasksPerCrew: 1 });
   room.start();

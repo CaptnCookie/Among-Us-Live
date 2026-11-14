@@ -77,6 +77,7 @@ export class Room {
   meetingCooldownUntil = 0;
   sabotageReadyAt = 0;
   corpses: { playerId: string; stationId: string | null }[] = [];
+  revealedGhosts = new Set<string>();
   visits: { playerId: string; stationId: string; at: number }[] = [];
   vitalsUsed = 0;
   guardUsed = 0;
@@ -336,6 +337,7 @@ export class Room {
       if (p.role === 'impostor') this.tagReadyAt.set(p.id, Date.now() + this.settings.killCooldownSeconds * 1000);
     }
     this.corpses = [];
+    this.revealedGhosts = new Set();
     this.visits = [];
     this.vitalsUsed = 0;
     this.guardUsed = 0;
@@ -613,7 +615,7 @@ export class Room {
         id: x.id,
         name: x.name,
         color: x.color,
-        ghost: x.ghost,
+        ghost: x.ghost && (this.phase === 'gameover' || this.revealedGhosts.has(x.id)),
         connected: x.connected,
         isHost: x.isHost,
       })),
@@ -648,6 +650,7 @@ export class Room {
     this.meetingCooldownUntil = 0;
     this.sabotageReadyAt = 0;
     this.corpses = [];
+    this.revealedGhosts = new Set();
     this.visits = [];
     this.vitalsUsed = 0;
     this.guardUsed = 0;
@@ -820,6 +823,9 @@ export class Room {
     this.meetingReason = null;
     this.votingEndsAt = null;
     this.meetingCooldownUntil = Date.now() + MEETING_COOLDOWN_MS;
+    for (const p of this.players) {
+      if (p.ghost) this.revealedGhosts.add(p.id);
+    }
     this.sessionEndsAt = this.sessionEndsAt ?? Date.now() + this.settings.sessionSeconds * 1000;
 
     if (ejected && this.aliveImpostors().length === 0) {
