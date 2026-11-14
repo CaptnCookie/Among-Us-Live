@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Server } from 'socket.io';
 import { DEFAULT_SETTINGS, STATIONS, stationCode } from '@aul/shared';
+import { TASK_PACK } from '@aul/shared/tasks';
 import { Room } from '../src/game.js';
 
 const io = { to: () => ({ emit: () => {} }) } as unknown as Server;
@@ -556,6 +557,36 @@ test('a coop task becomes solo when no other crewmate is available', () => {
   const code = stationCode(coop.stationId);
   room.completeTask(a.id, coop.id, code);
   assert.ok(coop.done, 'the remaining player can complete it alone');
+});
+
+test('tasks are assigned to their fixed station matching the printed QR sheet', () => {
+  const room = makeRoom(4);
+  room.start();
+  for (const task of room.tasks.filter((t) => !t.fake && !t.coop)) {
+    const idx = TASK_PACK.findIndex((tpl) => tpl.text.en === task.text.en);
+    assert.ok(idx >= 0, 'task text comes from the pack');
+    assert.equal(task.stationId, STATIONS[idx % STATIONS.length].id, 'station matches the QR sheet mapping');
+  }
+});
+
+test('a player with a pending tag cannot be tagged again', () => {
+  const room = makeRoom(3);
+  room.start();
+  const impostor = impostorOf(room);
+  const crew = crewOf(room)[0];
+  room.tagReadyAt.set(impostor.id, Date.now() - 1);
+  room.tagImpostorAction(impostor.id, crew.id);
+  room.tagReadyAt.set(impostor.id, Date.now() - 1);
+  assert.throws(() => room.tagImpostorAction(impostor.id, crew.id), /TAG_PENDING/);
+});
+
+test('the jester can fix a hack like the crew', () => {
+  const room = makeRoom(5, { enabledSpecials: ['jester'] });
+  room.start();
+  const jester = room.players.find((p) => p.role === 'jester')!;
+  (room as unknown as { hackUntil: number }).hackUntil = Date.now() + 30000;
+  room.fixHack(jester.id);
+  assert.equal((room as unknown as { hackUntil: number | null }).hackUntil, null);
 });
 
 test('a tagged player can deny the kill; the impostor cooldown stays used', () => {

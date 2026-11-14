@@ -153,6 +153,7 @@ export const STRINGS: Dict = {
   err_NO_HACK: { en: 'The laptop is not hacked.', de: 'Der Laptop ist nicht gehackt.' },
   err_NOT_CREW: { en: 'Only crew members can do that.', de: 'Das können nur Crew-Mitglieder.' },
   err_TAG_COOLDOWN: { en: 'Your next attack is not ready yet.', de: 'Dein nächster Angriff ist noch nicht bereit.' },
+  err_TAG_PENDING: { en: 'This player is already tagged and waiting for confirmation.', de: 'Dieser Spieler ist bereits abgeschossen und wartet auf Bestätigung.' },
   err_GHOST_CANNOT_TAG: { en: 'Ghosts cannot attack.', de: 'Geister können nicht angreifen.' },
   err_GHOST_CANNOT_HACK: { en: 'Ghosts cannot hack.', de: 'Geister können nicht hacken.' },
   err_MEETING_COOLDOWN: { en: 'Please wait a moment before calling another meeting.', de: 'Bitte warte kurz, bevor du ein weiteres Meeting rufst.' },

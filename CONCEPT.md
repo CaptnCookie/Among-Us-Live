@@ -7,7 +7,7 @@ Ein reales Unter-uns-Partyspiel: Alle Spieler sind physisch im selben Raum (Wohn
 Der Laptop ist **kein Spieler**, sondern Server + Leitstand:
 
 - Eröffnet über `/host` eine Lobby mit 4-stelligem Raumcode
-- Zeigt den Join-QR-Code zum Scannen und eine **druckbare QR-Stationstafel** (Stationen A–H)
+- Zeigt den Join-QR-Code zum Scannen und eine **druckbare QR-Stationstafel** (Stationen A–H). Unter jedem Stations-QR steht die Liste der Aufgaben, die an dieser Station erledigt werden – jede Aufgabe hat eine feste Station, das Blatt passt also dauerhaft zum Spiel. Team-Aufgaben sind mit 👥 markiert; eigene Aufgaben werden zufällig verteilt.
 - Live-Dashboard: Aufgabenfortschritt (Balken + x/y), Session-Timer, lebende Spieler & Geister, Alarm-Warnung, Hack-Fenster-Hinweis
 - Startet das Spiel, stellt Regeln ein (Impostor-Anzahl, Aufgaben pro Crew, Session-Dauer, Diskussions-/Wahlzeit, Sonderrollen, eigene Aufgaben), ruft „Zurück zur Lobby" auf
 - Wird vom Impostor gehackt → dort wird das Verteidigungsspiel gespielt (siehe unten)

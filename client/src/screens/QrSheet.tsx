@@ -1,25 +1,58 @@
 import { useEffect, useState } from 'react';
 import type { Lang } from '@aul/shared';
 import { STATIONS, stationCode } from '@aul/shared';
+import { TASK_PACK, COOP_TASK_PACK } from '@aul/shared/tasks';
 import QRCode from 'qrcode';
 
 type T = (key: string) => string;
 
 const LABELS: Record<Lang, T> = {
-  en: ((key: string) => (key === 'qrSheetHint' ? 'Print these codes and place them around the play area. Each code belongs to a station.' : key)) as T,
-  de: ((key: string) => (key === 'qrSheetHint' ? 'Drucke diese Codes und verteile sie im Spielgebiet. Jeder Code gehoert zu einer Station.' : key)) as T,
+  en: ((key: string) =>
+    key === 'qrSheetHint'
+      ? 'Print these codes and place them around the play area. Each code belongs to a station.'
+      : key === 'qrStationTasks'
+        ? 'Tasks at this station:'
+        : key === 'qrCoopMark'
+          ? 'Team task (2 players)'
+          : key === 'qrCustomHint'
+            ? 'Custom tasks are distributed randomly across stations.'
+            : key) as T,
+  de: ((key: string) =>
+    key === 'qrSheetHint'
+      ? 'Drucke diese Codes und verteile sie im Spielgebiet. Jeder Code gehört zu einer Station.'
+      : key === 'qrStationTasks'
+        ? 'Aufgaben an dieser Station:'
+        : key === 'qrCoopMark'
+          ? 'Team-Aufgabe (2 Spieler)'
+          : key === 'qrCustomHint'
+            ? 'Eigene Aufgaben werden zufällig auf die Stationen verteilt.'
+            : key) as T,
 };
 
+type SheetTask = { text: Record<Lang, string>; coop: boolean };
+
 export default function QrSheet({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void }) {
-  const [cells, setCells] = useState<{ label: string; dataUrl: string; payload: string }[]>([]);
+  const [cells, setCells] = useState<{ label: string; dataUrl: string; payload: string; tasks: SheetTask[] }[]>([]);
 
   useEffect(() => {
     let cancelled = false;
+    const stationTasks = new Map<string, SheetTask[]>();
+    const add = (stationId: string, task: SheetTask) => {
+      const list = stationTasks.get(stationId) ?? [];
+      list.push(task);
+      stationTasks.set(stationId, list);
+    };
+    TASK_PACK.forEach((tpl, i) => {
+      add(STATIONS[i % STATIONS.length].id, { text: tpl.text, coop: false });
+    });
+    COOP_TASK_PACK.forEach((tpl, i) => {
+      add(STATIONS[i % STATIONS.length].id, { text: tpl.text, coop: true });
+    });
     Promise.all(
       STATIONS.map(async (station) => {
         const payload = stationCode(station.id);
         const dataUrl = await QRCode.toDataURL(payload, { width: 320, margin: 2 });
-        return { label: station.label, dataUrl, payload };
+        return { label: station.label, dataUrl, payload, tasks: stationTasks.get(station.id) ?? [] };
       }),
     ).then((result) => {
       if (!cancelled) setCells(result);
@@ -40,6 +73,7 @@ export default function QrSheet({ lang, setLang }: { lang: Lang; setLang: (l: La
         </div>
         <div className="panel">
           <p className="muted">{LABELS[lang]('qrSheetHint')}</p>
+          <p className="muted">{LABELS[lang]('qrCustomHint')}</p>
           {cells.length > 0 && (
             <button className="btn primary" onClick={() => window.print()}>
               Print
@@ -50,10 +84,23 @@ export default function QrSheet({ lang, setLang }: { lang: Lang; setLang: (l: La
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 16 }}>
         {cells.map((cell) => (
-          <div key={cell.label} className="panel qr-cell center">
-            <div className="qr-label" style={{ fontSize: '2rem', fontWeight: 900 }}>{cell.label}</div>
-            <img src={cell.dataUrl} alt={`Station ${cell.label}`} style={{ width: '100%' }} />
-            <div className="muted qr-label">{cell.payload}</div>
+          <div key={cell.label} className="panel qr-cell">
+            <div className="qr-label" style={{ fontSize: '2rem', fontWeight: 900, textAlign: 'center' }}>{cell.label}</div>
+            <img src={cell.dataUrl} alt={`Station ${cell.label}`} style={{ width: '60%', display: 'block', margin: '0 auto' }} />
+            <div className="muted qr-label" style={{ textAlign: 'center' }}>{cell.payload}</div>
+            {cell.tasks.length > 0 && (
+              <div style={{ marginTop: 8 }}>
+                <div style={{ fontWeight: 700 }}>{LABELS[lang]('qrStationTasks')}</div>
+                <ul style={{ margin: '4px 0 0', paddingLeft: 20 }}>
+                  {cell.tasks.map((task, i) => (
+                    <li key={i}>
+                      {task.text[lang]}
+                      {task.coop && <span className="muted"> 👥 {LABELS[lang]('qrCoopMark')}</span>}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
         ))}
       </div>

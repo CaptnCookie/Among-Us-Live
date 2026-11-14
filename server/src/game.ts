@@ -159,17 +159,18 @@ export class Room {
 
     const crew = this.players.filter((p) => p.role === 'crew');
     const custom = this.settings.customTasks.map((text) => ({ text: { en: text, de: text } }));
-    const templates = shuffle([...TASK_PACK, ...custom]);
-    const stationOrder = shuffle([...STATIONS]);
+    const pool = shuffle([
+      ...TASK_PACK.map((tpl, i) => ({ text: tpl.text, stationId: STATIONS[i % STATIONS.length].id })),
+      ...custom.map((c) => ({ text: c.text, stationId: STATIONS[Math.floor(Math.random() * STATIONS.length)].id })),
+    ]);
     this.tasks = [];
     let t = 0;
     for (const player of crew) {
       for (let i = 0; i < this.settings.tasksPerCrew; i++) {
-        const template = templates[t % templates.length];
-        const station = stationOrder[t % stationOrder.length];
+        const template = pool[t % pool.length];
         this.tasks.push({
           id: `t${t}`,
-          stationId: station.id,
+          stationId: template.stationId,
           text: template.text,
           assignedTo: player.id,
           done: false,
@@ -180,14 +181,13 @@ export class Room {
     }
 
     const coopCrew = shuffle([...crew]);
-    const coopTemplates = shuffle([...COOP_TASK_PACK]);
+    const coopPool = shuffle(COOP_TASK_PACK.map((tpl, i) => ({ text: tpl.text, stationId: STATIONS[i % STATIONS.length].id })));
     const pairs = Math.min(this.settings.coopTasks, Math.floor(coopCrew.length / 2));
     for (let i = 0; i < pairs; i++) {
-      const station = STATIONS[Math.floor(Math.random() * STATIONS.length)];
       this.tasks.push({
         id: `c${i}`,
-        stationId: station.id,
-        text: coopTemplates[i % coopTemplates.length].text,
+        stationId: coopPool[i % coopPool.length].stationId,
+        text: coopPool[i % coopPool.length].text,
         assignedTo: coopCrew[2 * i].id,
         done: false,
         lockedUntil: null,
@@ -201,11 +201,10 @@ export class Room {
     let f = 0;
     for (const player of fakers) {
       for (let i = 0; i < this.settings.tasksPerCrew; i++) {
-        const template = templates[(t + f) % templates.length];
-        const station = stationOrder[(t + f) % stationOrder.length];
+        const template = pool[(t + f) % pool.length];
         this.tasks.push({
           id: `f${f}`,
-          stationId: station.id,
+          stationId: template.stationId,
           text: template.text,
           assignedTo: player.id,
           done: false,
@@ -421,6 +420,7 @@ export class Room {
     if (Date.now() < readyAt) throw new Error('TAG_COOLDOWN');
     const target = this.players.find((p) => p.id === targetId);
     if (!target || target.ghost || target.role === 'impostor' || !target.connected) throw new Error('INVALID_TARGET');
+    if (this.pendingTags.has(targetId)) throw new Error('TAG_PENDING');
     this.tagReadyAt.set(byId, Date.now() + this.settings.killCooldownSeconds * 1000);
     if (this.shieldTargetId === targetId) {
       this.shieldTargetId = null;
@@ -452,7 +452,7 @@ export class Room {
 
   fixHack(playerId: string): void {
     const p = this.players.find((x) => x.id === playerId);
-    if (!p || p.role !== 'crew' || p.ghost) throw new Error('NOT_CREW');
+    if (!p || (p.role !== 'crew' && p.role !== 'jester') || p.ghost) throw new Error('NOT_CREW');
     if (this.phase !== 'playing') throw new Error('NOT_PLAYING');
     if (!this.hackUntil || this.hackUntil <= Date.now()) throw new Error('NO_HACK');
     this.hackUntil = null;
@@ -735,7 +735,7 @@ export class Room {
         : null,
       voteResult: this.voteResult,
       alarmFixStation: this.alarmFixStation,
-      hackWindowUntil: this.hackWindowUntil,
+      hackWindowUntil: isImpostor ? this.hackWindowUntil : null,
       hackUntil: this.hackUntil && this.hackUntil > now ? this.hackUntil : null,
       nextHackWindowAt: this.phase === 'playing' && isImpostor ? this.nextHackWindowAt : null,
       winner: this.winner,
