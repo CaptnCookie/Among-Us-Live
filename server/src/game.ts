@@ -14,6 +14,7 @@ import {
   type WinReason,
 } from '@aul/shared';
 import { TASK_PACK } from '@aul/shared/tasks';
+import { randomUUID } from 'node:crypto';
 import type { Server, Socket } from 'socket.io';
 
 const ALARM_SECONDS = 10;
@@ -52,18 +53,39 @@ export class Room {
   winner: Role | null = null;
   winReason: WinReason | null = null;
   sessionEndsAt: number | null = null;
+  tokens = new Map<string, PlayerState>();
   private timers: NodeJS.Timeout[] = [];
 
   constructor(public io: Server, code: string) {
     this.code = code;
   }
 
-  addPlayer(id: string, name: string, isHost: boolean): void {
+  addPlayer(id: string, name: string, isHost: boolean): string {
     const used = new Set(this.players.map((p) => p.color));
     let color = 0;
     while (used.has(color)) color++;
-    this.players.push({ id, name, isHost, role: null, ghost: false, connected: true, color });
+    const player: PlayerState = { id, name, isHost, role: null, ghost: false, connected: true, color };
+    this.players.push(player);
     if (isHost) this.hostId = id;
+    const token = randomUUID();
+    this.tokens.set(token, player);
+    return token;
+  }
+
+  tokenFor(playerId: string): string | null {
+    for (const [token, p] of this.tokens) {
+      if (p.id === playerId) return token;
+    }
+    return null;
+  }
+
+  resumeByToken(token: string, newId: string): PlayerState | null {
+    const p = this.tokens.get(token);
+    if (!p) return null;
+    p.id = newId;
+    p.connected = true;
+    if (p.isHost) this.hostId = newId;
+    return p;
   }
 
   reattach(name: string, newId: string): void {
@@ -343,6 +365,7 @@ export class Room {
       },
       stationLabels: STATIONS.map((s) => s.label),
       taskProgress: { done: this.tasks.filter((t) => t.done).length, total: this.tasks.length },
+      yourToken: this.tokenFor(forId),
       meeting: this.meetingReason
         ? {
             reason: this.meetingReason,
@@ -362,11 +385,20 @@ export class Room {
 
 export class GameManager {
   private rooms = new Map<string, Room>();
+  private tokenRooms = new Map<string, string>();
 
   constructor(private io: Server) {}
 
   get(code: string): Room | undefined {
     return this.rooms.get(code);
+  }
+
+  track(token: string, code: string): void {
+    this.tokenRooms.set(token, code);
+  }
+
+  resume(token: string): Room | undefined {
+    return this.rooms.get(this.tokenRooms.get(token) ?? '');
   }
 
   create(): Room {
@@ -383,6 +415,9 @@ export class GameManager {
     const connected = room.players.filter((p) => p.connected);
     if (connected.length === 0) {
       room.clearTimers();
+      for (const token of room.tokens.keys()) {
+        this.tokenRooms.delete(token);
+      }
       this.rooms.delete(code);
       this.io.to(code).emit('room:close');
     }
@@ -417,7 +452,19 @@ export function registerGameHandlers(io: Server): void {
         room = manager.create();
         socket.join(room.code);
         const name = `Player ${Math.floor(Math.random() * 90 + 10)}`;
-        room.addPlayer(socket.id, name, true);
+        const token = room.addPlayer(socket.id, name, true);
+        manager.track(token, room.code);
+      }),
+    );
+
+    socket.on('room:resume', (token, cb) =>
+      respond(cb, () => {
+        const target = manager.resume(String(token ?? ''));
+        if (!target) throw new Error('ROOM_NOT_FOUND');
+        const player = target.resumeByToken(String(token), socket.id);
+        if (!player) throw new Error('ROOM_NOT_FOUND');
+        room = target;
+        socket.join(target.code);
       }),
     );
 
@@ -437,7 +484,8 @@ export function registerGameHandlers(io: Server): void {
         }
         room = target;
         socket.join(target.code);
-        target.addPlayer(socket.id, cleanName, false);
+        const token = target.addPlayer(socket.id, cleanName, false);
+        manager.track(token, target.code);
       }),
     );
 

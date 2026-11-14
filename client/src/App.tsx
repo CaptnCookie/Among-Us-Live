@@ -16,6 +16,21 @@ import QrSheet from './screens/QrSheet';
 
 export type Notify = (message: string) => void;
 
+type SavedSession = { code: string; token: string };
+
+function loadSession(): SavedSession | null {
+  try {
+    return JSON.parse(localStorage.getItem('aul-session') ?? 'null');
+  } catch {
+    return null;
+  }
+}
+
+function saveSession(session: SavedSession | null): void {
+  if (session) localStorage.setItem('aul-session', JSON.stringify(session));
+  else localStorage.removeItem('aul-session');
+}
+
 export default function App() {
   const [lang, setLang] = useState<Lang>(() => (localStorage.getItem('aul-lang') as Lang) ?? 'en');
   const [room, setRoom] = useState<RoomView | null>(null);
@@ -35,7 +50,22 @@ export default function App() {
   }, [lang]);
 
   useEffect(() => {
+    const saved = loadSession();
+    if (saved?.token) {
+      socket.emit('room:resume', saved.token, (res: { ok: boolean }) => {
+        if (!res.ok) saveSession(null);
+      });
+    }
+  }, []);
+
+  useEffect(() => {
     const onUpdate = (view: RoomView) => {
+      if (view.yourToken) {
+        const current = loadSession();
+        if (!current || current.token !== view.yourToken) {
+          saveSession({ code: view.code, token: view.yourToken });
+        }
+      }
       if (prevPhase.current === 'lobby' && view.phase === 'playing') {
         setShowReveal(true);
       }
@@ -58,7 +88,10 @@ export default function App() {
       prevPhase.current = view.phase;
       setRoom(view);
     };
-    const onClose = () => setRoom(null);
+    const onClose = () => {
+      saveSession(null);
+      setRoom(null);
+    };
     const onDisconnect = () => setDisconnected(true);
     const onConnect = () => setDisconnected(false);
     socket.on('room:update', onUpdate);
@@ -87,6 +120,7 @@ export default function App() {
 
   const leave = () => {
     socket.emit('room:leave');
+    saveSession(null);
     setRoom(null);
   };
 

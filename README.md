@@ -9,6 +9,8 @@ the phones. Fully automated game flow — no moderator needed.
 ## Features (prototype)
 
 - Rooms with a 4-letter join code (works over local network or internet)
+- Automatic rejoin: closing and reopening the page brings you back into the room
+  (even mid-game) via a persistent session token
 - 3+ players, mixed devices (phones, tablets, laptops)
 - Roles: Crewmates, Impostor(s), Ghosts
 - Task system: physical challenges, scavenger hunts, task stations (built-in EN/DE pack)

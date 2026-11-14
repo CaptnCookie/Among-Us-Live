@@ -60,6 +60,7 @@ export type RoomView = {
   };
   stationLabels: string[];
   taskProgress: { done: number; total: number };
+  yourToken: string | null;
   meeting: {
     reason: MeetingReason;
     discussionEndsAt: number | null;
@@ -77,6 +78,7 @@ export type ClientToServer = {
   'room:create': (cb: (res: Ok<RoomView>) => void) => void;
   'room:join': (code: string, name: string, cb: (res: Ok<RoomView>) => void) => void;
   'room:leave': () => void;
+  'room:resume': (token: string, cb: (res: Ok<RoomView>) => void) => void;
   'settings:update': (patch: Partial<GameSettings>, cb?: (res: Ok<RoomView>) => void) => void;
   'game:start': (cb?: (res: Ok<RoomView>) => void) => void;
   'task:complete': (taskId: string, stationCode: string, cb?: (res: Ok<RoomView>) => void) => void;

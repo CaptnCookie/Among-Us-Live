@@ -142,7 +142,26 @@ try {
   const confirmRes = await emit(otherCrew[0] === 'p2' ? p2 : p3, 'tag:confirm');
   check('tag -> ghost -> impostor parity win', confirmRes.ok && confirmRes.data.phase === 'gameover' && confirmRes.data.winner === 'impostor');
 
+  // --- scenario 3: resume with token after reconnect ---
+  const created3 = await emit(host, 'room:create');
+  check('room:create #3 ok', created3.ok);
+  const token3 = created3.data.yourToken;
+  check('token issued', !!token3);
+  await emit(p2, 'room:join', created3.data.code, 'Bob');
+
   host.close();
+  await wait(300);
+
+  const host2 = connect();
+  const resumed = await emit(host2, 'room:resume', token3);
+  check('resume ok', resumed.ok);
+  check('resume is host again', resumed.data.you.id === resumed.data.hostId);
+  check('resume same room', resumed.data.code === created3.data.code);
+
+  const badResume = await emit(connect(), 'room:resume', 'bogus');
+  check('bad resume rejected', !badResume.ok && badResume.error === 'ROOM_NOT_FOUND');
+
+  host2.close();
   p2.close();
   p3.close();
 } catch (err) {

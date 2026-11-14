@@ -179,6 +179,35 @@ test('a disconnected player can reattach with their name and keeps role and host
   assert.throws(() => room.reattach('Nobody', 'x'), /PLAYER_NOT_FOUND/);
 });
 
+test('a player can resume with their token after disconnecting', () => {
+  const room = makeRoom(3);
+  room.start();
+  const impostor = impostorOf(room);
+  const token = room.tokenFor(impostor.id);
+  assert.ok(token);
+
+  room.removePlayer(impostor.id);
+  assert.ok(!impostor.connected);
+
+  const resumed = room.resumeByToken(token!, 'new-socket');
+  assert.ok(resumed);
+  assert.equal(impostor.id, 'new-socket');
+  assert.ok(impostor.connected);
+  assert.equal(impostor.role, 'impostor');
+  assert.equal(room.tokenFor('new-socket'), token);
+
+  assert.equal(room.resumeByToken('bogus-token', 'x'), null);
+});
+
+test('view exposes only your own token to you', () => {
+  const room = makeRoom(2);
+  const t0 = room.tokenFor('p0');
+  const t1 = room.tokenFor('p1');
+  assert.ok(t0 && t1 && t0 !== t1);
+  assert.equal(room.view('p0').yourToken, t0);
+  assert.equal(room.view('p1').yourToken, t1);
+});
+
 test('only the host can change settings and only in the lobby', () => {
   const room = makeRoom(3);
   assert.throws(() => room.updateSettings('p1', { tasksPerCrew: 9 }), /ONLY_HOST/);
