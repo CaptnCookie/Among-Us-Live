@@ -174,6 +174,10 @@ export class Room {
         (p) => p.connected || !p.disconnectedAt || now - p.disconnectedAt < LOBBY_KICK_MS,
       );
       if (kept.length !== this.players.length) {
+        const removedIds = new Set(this.players.filter((p) => !kept.includes(p)).map((p) => p.id));
+        for (const [token, t] of this.tokens) {
+          if (removedIds.has(t.id)) this.tokens.delete(token);
+        }
         this.players = kept;
         changed = true;
       }
@@ -898,23 +902,26 @@ export class GameManager {
     let code = makeCode();
     while (this.rooms.has(code)) code = makeCode();
     const room = new Room(this.io, code);
-    room.onEmpty = () => this.closeIfEmpty(room.code);
+    room.onEmpty = () => this.destroy(room.code);
     this.rooms.set(code, room);
     return room;
+  }
+
+  destroy(code: string): void {
+    const room = this.rooms.get(code);
+    if (!room) return;
+    room.close();
+    for (const token of room.tokens.keys()) {
+      this.tokenRooms.delete(token);
+    }
+    this.rooms.delete(code);
+    this.io.to(code).emit('room:close');
   }
 
   closeIfEmpty(code: string): void {
     const room = this.rooms.get(code);
     if (!room) return;
-    const connected = room.players.filter((p) => p.connected);
-    if (connected.length === 0) {
-      room.close();
-      for (const token of room.tokens.keys()) {
-        this.tokenRooms.delete(token);
-      }
-      this.rooms.delete(code);
-      this.io.to(code).emit('room:close');
-    }
+    if (room.players.length === 0) this.destroy(code);
   }
 }
 
@@ -1180,9 +1187,8 @@ export function registerGameHandlers(io: Server): void {
         socket.leave(room.code);
         room.removePlayer(socket.id);
         broadcast(io, room);
+        manager.closeIfEmpty(room.code);
       }
-      const hostRoom = manager.get(socket.data.hostCode ?? '');
-      if (hostRoom) manager.closeIfEmpty(hostRoom.code);
     });
 
     socket.on('player:ping', () => {
@@ -1194,8 +1200,6 @@ export function registerGameHandlers(io: Server): void {
         room.markDisconnected(socket.id);
         broadcast(io, room);
       }
-      const hostRoom = manager.get(socket.data.hostCode ?? '');
-      if (hostRoom) manager.closeIfEmpty(hostRoom.code);
     });
   });
 }

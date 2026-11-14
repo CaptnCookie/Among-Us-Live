@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { Server } from 'socket.io';
 import { DEFAULT_SETTINGS, HEARTBEAT_TIMEOUT_MS, LOBBY_KICK_MS, STATIONS, stationCode } from '@aul/shared';
 import { TASK_PACK } from '@aul/shared/tasks';
-import { GAME_CLOSE_MS, Room } from '../src/game.js';
+import { GAME_CLOSE_MS, GameManager, Room } from '../src/game.js';
 
 const io = { to: () => ({ emit: () => {} }) } as unknown as Server;
 
@@ -892,4 +892,31 @@ test('room signals empty once every player has been gone too long', () => {
 
   room.sweep();
   assert.equal(empties, 1, 'onEmpty does not fire twice for the same state');
+});
+
+test('disconnected players keep the room alive; only truly empty rooms are destroyed', () => {
+  const manager = new GameManager(io as unknown as Server);
+  const room = manager.create();
+  room.addPlayer('p0', 'P0', false);
+  room.markDisconnected('p0');
+  manager.closeIfEmpty(room.code);
+  assert.ok(manager.get(room.code), 'a seated but disconnected player keeps the room alive');
+
+  const room2 = manager.create();
+  const token2 = room2.addPlayer('p0', 'P0', false);
+  room2.players = [];
+  manager.closeIfEmpty(room2.code);
+  assert.ok(!manager.get(room2.code), 'a room without players is destroyed');
+  assert.equal(manager.resume(token2), undefined, 'tokens die with the room');
+});
+
+test('lobby sweep removes kicked players and invalidates their session tokens', () => {
+  const room = makeRoom(3);
+  const token = room.addPlayer('late', 'Ghosty', false);
+  const ghost = room.players.find((p) => p.name === 'Ghosty')!;
+  room.markDisconnected(ghost.id);
+  ghost.disconnectedAt = Date.now() - LOBBY_KICK_MS - 1;
+  room.sweep();
+  assert.ok(!room.players.some((p) => p.id === ghost.id), 'kicked after the lobby timeout');
+  assert.equal(room.resumeByToken(token, 'new'), null, 'kicked player token is invalidated');
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostView, Lang, OptionalRole } from '@aul/shared';
 import { OPTIONAL_ROLES } from '@aul/shared';
 import QRCode from 'qrcode';
@@ -53,6 +53,9 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
     });
   }, [t]);
 
+  const viewRef = useRef(view);
+  viewRef.current = view;
+
   useEffect(() => {
     const saved = localStorage.getItem('aul-host');
     if (saved) {
@@ -63,6 +66,24 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
         localStorage.removeItem('aul-host');
       }
     }
+  }, [attach]);
+
+  useEffect(() => {
+    const onConnect = () => {
+      if (!viewRef.current) return;
+      const saved = localStorage.getItem('aul-host');
+      if (!saved) return;
+      try {
+        const { code, hostToken } = JSON.parse(saved);
+        if (code && hostToken) attach(code, hostToken, false);
+      } catch {
+        localStorage.removeItem('aul-host');
+      }
+    };
+    socket.on('connect', onConnect);
+    return () => {
+      socket.off('connect', onConnect);
+    };
   }, [attach]);
 
   const create = () => {
