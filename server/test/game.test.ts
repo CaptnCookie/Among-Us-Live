@@ -173,8 +173,9 @@ test('a disconnected player can reattach with their name and keeps role; no play
   assert.equal(impostor.role, 'impostor');
 
   assert.ok(room.players.every((p) => !p.isHost));
-  room.removePlayer('p0');
-  room.reattach('Player0', 'p0-new');
+  const crewPlayer = room.players.find((p) => p.role === 'crew')!;
+  room.removePlayer(crewPlayer.id);
+  room.reattach(crewPlayer.name, 'crew-new');
   assert.equal(room.hostId, 'p0');
 
   assert.throws(() => room.reattach('Nobody', 'x'), /PLAYER_NOT_FOUND/);
@@ -395,4 +396,16 @@ test('laptop hack blocks tasks until a crew member fixes it', () => {
   assert.equal(room.hackUntil, null);
   room.completeTask(crew.id, task.id, stationCode(task.stationId));
   assert.ok(task.done, 'tasks work again after the hack is repelled');
+});
+
+test('the host dashboard can repel a hack via fixHackByHost', () => {
+  const room = makeRoom(3);
+  room.start();
+  room.hackWindowUntil = Date.now() + 10000;
+  room.pressHack(room.hackCode);
+  assert.ok(room.hackUntil && room.hackUntil > Date.now());
+
+  room.fixHackByHost();
+  assert.equal(room.hackUntil, null);
+  assert.throws(() => room.fixHackByHost(), /NO_HACK/);
 });

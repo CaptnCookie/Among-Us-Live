@@ -10,7 +10,12 @@ const KILLS_NEEDED = 8;
 export default function SpaceShooter({ t, onWin, onClose }: { t: T; onWin: () => void; onClose: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [kills, setKills] = useState(0);
+  const [lives, setLives] = useState(3);
   const [won, setWon] = useState(false);
+  const onWinRef = useRef(onWin);
+  const onCloseRef = useRef(onClose);
+  onWinRef.current = onWin;
+  onCloseRef.current = onClose;
   const state = useRef({
     shipX: 150,
     asteroids: [] as Asteroid[],
@@ -20,7 +25,6 @@ export default function SpaceShooter({ t, onWin, onClose }: { t: T; onWin: () =>
     lastShot: 0,
     running: true,
   });
-  const killsRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current!;
@@ -28,20 +32,35 @@ export default function SpaceShooter({ t, onWin, onClose }: { t: T; onWin: () =>
     const W = canvas.width;
     const H = canvas.height;
     let raf = 0;
+    const keys = new Set<string>();
+
+    const s = state.current;
+    s.running = true;
 
     const move = (e: PointerEvent) => {
       const rect = canvas.getBoundingClientRect();
-      state.current.shipX = ((e.clientX - rect.left) / rect.width) * W;
+      s.shipX = ((e.clientX - rect.left) / rect.width) * W;
     };
+    const keyDown = (e: KeyboardEvent) => {
+      if (['ArrowLeft', 'ArrowRight', 'a', 'd', 'A', 'D'].includes(e.key)) {
+        keys.add(e.key);
+        e.preventDefault();
+      }
+    };
+    const keyUp = (e: KeyboardEvent) => keys.delete(e.key);
     canvas.addEventListener('pointermove', move);
     canvas.addEventListener('pointerdown', move);
+    window.addEventListener('keydown', keyDown);
+    window.addEventListener('keyup', keyUp);
 
     let last = performance.now();
     const loop = (now: number) => {
-      if (!state.current.running) return;
+      if (!s.running) return;
       const dt = Math.min((now - last) / 1000, 0.05);
       last = now;
-      const s = state.current;
+
+      if (keys.has('ArrowLeft') || keys.has('a') || keys.has('A')) s.shipX = Math.max(16, s.shipX - 320 * dt);
+      if (keys.has('ArrowRight') || keys.has('d') || keys.has('D')) s.shipX = Math.min(W - 16, s.shipX + 320 * dt);
 
       if (now - s.lastShot > 280) {
         s.bullets.push({ x: s.shipX, y: H - 40, vy: -420 });
@@ -69,20 +88,22 @@ export default function SpaceShooter({ t, onWin, onClose }: { t: T; onWin: () =>
             if (s.kills >= KILLS_NEEDED) {
               s.running = false;
               setWon(true);
-              onWin();
+              onWinRef.current();
               return;
             }
           }
         }
       }
 
-      for (const a of s.asteroids) {
+      for (const a of [...s.asteroids]) {
         const dy = a.y - (H - 30);
         if (dy < a.r && Math.abs(a.x - s.shipX) < a.r + 16 && dy > -a.r) {
           s.asteroids = s.asteroids.filter((x) => x !== a);
           s.lives--;
+          setLives(s.lives);
           if (s.lives <= 0) {
             s.lives = 3;
+            setLives(3);
             s.asteroids = [];
             s.bullets = [];
           }
@@ -112,23 +133,26 @@ export default function SpaceShooter({ t, onWin, onClose }: { t: T; onWin: () =>
     raf = requestAnimationFrame(loop);
 
     return () => {
-      state.current.running = false;
+      s.running = false;
       cancelAnimationFrame(raf);
+      keys.clear();
       canvas.removeEventListener('pointermove', move);
       canvas.removeEventListener('pointerdown', move);
+      window.removeEventListener('keydown', keyDown);
+      window.removeEventListener('keyup', keyUp);
     };
-  }, [onWin]);
+  }, []);
 
   return (
     <div className="shooter">
       <p className="center">
-        {t('shooterKills')}: <span ref={killsRef}>{kills}</span> / {KILLS_NEEDED}
+        {t('shooterKills')}: {kills} / {KILLS_NEEDED} &nbsp;·&nbsp; {'❤'.repeat(Math.max(0, lives))}
       </p>
       <canvas ref={canvasRef} width={320} height={380} className="shooter-canvas" />
       {won ? (
         <p className="center win-text">{t('shooterWin')}</p>
       ) : (
-        <button className="btn ghostbtn" style={{ width: 'auto', margin: '8px auto 0' }} onClick={onClose}>
+        <button className="btn ghostbtn" style={{ width: 'auto', margin: '8px auto 0' }} onClick={() => onCloseRef.current()}>
           ✕
         </button>
       )}

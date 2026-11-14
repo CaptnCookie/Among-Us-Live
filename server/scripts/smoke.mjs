@@ -85,6 +85,12 @@ try {
   const impostorSock = { p2, p3, p4 }[impostorEntries[0][0]];
   const crewSockName = crewEntries[0][0];
   const crewSock = { p2, p3, p4 }[crewSockName];
+
+  const crewHack = await emit(crewSock, 'hack:press', '0000');
+  check('crew cannot hack remotely', !crewHack.ok && crewHack.error === 'ONLY_IMPOSTOR');
+  const impNoWindow = await emit(impostorSock, 'hack:press', '0000');
+  check('impostor hack needs open window', !impNoWindow.ok && impNoWindow.error === 'NO_HACK_WINDOW');
+
   const crewViewP = nextUpdate(crewSock);
   const sabRes = await emit(impostorSock, 'sabotage:trigger', 'alarm');
   check('sabotage alarm ok', sabRes.ok);

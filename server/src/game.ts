@@ -277,7 +277,7 @@ export class Room {
     this.checkWin();
   }
 
-  private assertImpostor(playerId: string): void {
+  assertImpostor(playerId: string): void {
     const p = this.players.find((x) => x.id === playerId);
     if (!p || p.role !== 'impostor') throw new Error('ONLY_IMPOSTOR');
   }
@@ -332,6 +332,12 @@ export class Room {
   fixHack(playerId: string): void {
     const p = this.players.find((x) => x.id === playerId);
     if (!p || p.role !== 'crew' || p.ghost) throw new Error('NOT_CREW');
+    if (this.phase !== 'playing') throw new Error('NOT_PLAYING');
+    if (!this.hackUntil || this.hackUntil <= Date.now()) throw new Error('NO_HACK');
+    this.hackUntil = null;
+  }
+
+  fixHackByHost(): void {
     if (this.phase !== 'playing') throw new Error('NOT_PLAYING');
     if (!this.hackUntil || this.hackUntil <= Date.now()) throw new Error('NO_HACK');
     this.hackUntil = null;
@@ -733,6 +739,7 @@ export function registerGameHandlers(io: Server): void {
         return;
       }
       try {
+        target.assertImpostor(socket.id);
         target.pressHack(String(code));
         broadcast(io, target);
         cb?.({ ok: true, data: target.hostView() });
@@ -741,12 +748,21 @@ export function registerGameHandlers(io: Server): void {
       }
     });
 
-    socket.on('hack:fix', (cb) =>
-      respond(cb, () => {
-        if (!room) throw new Error('NO_ROOM');
-        room.fixHack(socket.id);
-      }),
-    );
+    socket.on('hack:fix', (cb) => {
+      const target = room ?? manager.get(socket.data.hostCode ?? '');
+      if (!target) {
+        cb?.({ ok: false, error: 'NO_ROOM' });
+        return;
+      }
+      try {
+        if (socket.id === target.hostId) target.fixHackByHost();
+        else target.fixHack(socket.id);
+        broadcast(io, target);
+        cb?.({ ok: true, data: target.view(socket.id) });
+      } catch (err) {
+        cb?.({ ok: false, error: err instanceof Error ? err.message : 'UNKNOWN_ERROR' });
+      }
+    });
 
     socket.on('host:attach', (code, hostToken, cb) => {
       const target = manager.get(String(code ?? '').toUpperCase());

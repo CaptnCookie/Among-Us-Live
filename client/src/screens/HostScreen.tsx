@@ -4,6 +4,7 @@ import { OPTIONAL_ROLES } from '@aul/shared';
 import QRCode from 'qrcode';
 import { socket } from '../socket';
 import Crewmate from '../components/Crewmate';
+import SpaceShooter from '../components/SpaceShooter';
 import { sound } from '../sound';
 
 type T = (key: string) => string;
@@ -35,7 +36,7 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
   const [codeInput, setCodeInput] = useState(() => new URLSearchParams(window.location.search).get('room')?.toUpperCase() ?? '');
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
-  const [hackMsg, setHackMsg] = useState<string | null>(null);
+  const [shooting, setShooting] = useState(false);
   const [joinQr, setJoinQr] = useState<string | null>(null);
   const [settings, setSettings] = useState(view?.settings ?? null);
   const [newTask, setNewTask] = useState('');
@@ -130,19 +131,6 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
 
   const backToLobby = () => {
     socket.emit('game:lobby', () => {});
-  };
-
-  const pressHack = () => {
-    const code = window.prompt(t('hackPrompt')) ?? '';
-    if (!code.trim()) return;
-    socket.emit('hack:press', code.trim(), (res: { ok: boolean; error?: string }) => {
-      if (!res.ok) {
-        const key = `err_${res.error ?? ''}`;
-        setHackMsg(t(key) === key ? t('err_default') : t(key));
-      } else {
-        setHackMsg(null);
-      }
-    });
   };
 
   if (!view) {
@@ -298,8 +286,26 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
           {hacked && (
             <div className="panel center hacked-banner">
               <h2>{t('hackedTitle')}</h2>
-              <p>{t('hackedBlocks')}</p>
-              <div style={{ fontSize: '2.4rem', fontWeight: 900 }}>{fmt(view.hackUntil! - now)}</div>
+              {shooting ? (
+                <SpaceShooter
+                  t={t}
+                  onWin={() => {
+                    socket.emit('hack:fix', (res: { ok: boolean }) => {
+                      setShooting(false);
+                      if (res.ok) sound.play('task');
+                    });
+                  }}
+                  onClose={() => setShooting(false)}
+                />
+              ) : (
+                <>
+                  <p>{t('hackedBlocks')}</p>
+                  <div style={{ fontSize: '2.4rem', fontWeight: 900 }}>{fmt(view.hackUntil! - now)}</div>
+                  <button className="btn primary" style={{ fontSize: '1.2rem' }} onClick={() => setShooting(true)}>
+                    {t('defendLaptop')}
+                  </button>
+                </>
+              )}
             </div>
           )}
 
@@ -314,11 +320,8 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
 
           {hackWindowOpen && !hacked && (
             <div className="panel center hack-window">
-              <h2>{t('hackWindowTitle')}</h2>
-              <button className="btn primary" style={{ fontSize: '1.4rem' }} onClick={pressHack}>
-                {t('hackButton')}
-              </button>
-              {hackMsg && <p className="muted">{hackMsg}</p>}
+              <p>{t('hackWindowOpenInfo')}</p>
+              <div style={{ fontSize: '1.8rem', fontWeight: 900 }}>{fmt(view.hackWindowUntil! - now)}</div>
             </div>
           )}
         </>
