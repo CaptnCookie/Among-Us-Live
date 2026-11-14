@@ -1,0 +1,56 @@
+# 🚀 Among Us Live — Spielkonzept
+
+Ein reales Unter-uns-Partyspiel: Alle Spieler sind physisch im selben Raum (Wohnung, Jugendraum, Büro), jedes Gerät ist ein „Raumschiff-Bildschirm". Die App verwaltet Rollen, Aufgaben, Sabotagen, Meetings und Sieger automatisch — **kein Spielleiter nötig**.
+
+## 🖥️ Der Host-Laptop (Game Master)
+
+Der Laptop ist **kein Spieler**, sondern Server + Leitstand:
+
+- Eröffnet über `/host` eine Lobby mit 4-stelligem Raumcode
+- Zeigt den Join-QR-Code zum Scannen und eine **druckbare QR-Stationstafel** (Stationen A–H)
+- Live-Dashboard: Aufgabenfortschritt (Balken + x/y), Session-Timer, lebende Spieler & Geister, Alarm-Warnung, Hack-Fenster-Hinweis
+- Startet das Spiel, stellt Regeln ein (Impostor-Anzahl, Aufgaben pro Crew, Session-Dauer, Diskussions-/Wahlzeit, Sonderrollen, eigene Aufgaben), ruft „Zurück zur Lobby" auf
+- Wird vom Impostor gehackt → dort wird das Verteidigungsspiel gespielt (siehe unten)
+- Nach Fenster schließen wieder automatisch mit dem Raum verbunden (Host-Token)
+
+## 👥 Rollen
+
+| Rolle | Ziel |
+|---|---|
+| **Crewmate** | Alle Aufgaben erledigen oder alle Impostor rausschmeißen |
+| **Impostor** (1+, einstellbar) | Crew durch Antippen eliminieren, bis Parität herrscht — oder die Zeit ablaufen lassen |
+| **Jester** *(optional)* | Eigenes Team: gewinnt, wenn er **rausgewählt** wird — täuscht also verdächtiges Verhalten vor |
+| **Doctor** *(optional)* | Darf **einmal** pro Spiel einen Spieler schützen (Antippversuch wird blockiert) |
+| **Sheriff** *(optional)* | Darf **einmal** schießen — trifft er einen Unschuldigen, fliegt er selbst raus und die Crew verliert |
+| **Geist** | Getaffte Spieler bleiben im Spiel: erledigen weiter Aufgaben, dürfen aber nicht wählen |
+
+## 🗺️ Ablauf
+
+1. **Lobby** — Laptop erstellt Raum, alle joinen per Name + Code oder QR-Scan (Raumcode wird beim QR-Scan vorausgefüllt). Einstellungen am Laptop.
+2. **Start** — Rollen und Aufgaben werden automatisch verteilt (Reveal-Animation mit Sound).
+3. **Spielphase** — Crewmate geht physisch zu seiner Station, **scannt den QR-Code** (oder tippt den Code manuell ein). Der Impostor tut so, als hätte er Aufgaben, und nutzt seine Werkzeuge.
+4. **Meetings** — Jeder kann jederzeit „Report" (Leiche gefunden) oder „Notfall" rufen: persönliche Diskussion (Standard 2 Min), dann Abstimmung auf den Handys (Standard 45 s). Mehrheit fliegt raus, bei Gleichstand/Stimmen-Freiheit geht es weiter. Getaffte bestätigen auf dem Handy und werden Geister.
+5. **Spielende** — Sieger-Bildschirm mit Begründung, dann zurück zur Lobby für die nächste Runde (gleiche Spieler, neue Rollen).
+
+## 🔧 Impostor-Werkzeuge
+
+- **Falscher Alarm** — blockiert alle Aufgaben, bis ein Crewmitglied am richtigen Ort (Station wird angezeigt) den QR-Code scannt
+- **Aufgaben sperren** — einzelne Aufgaben für 60 s sperren
+- **Laptop-Hack** 🖥️ — regelmäßig öffnet sich ein **Hack-Fenster (12 s)**: Der Impostor sieht auf seinem Handy einen 4-stelligen Code und kann den Laptop **aus der Ferne hacken**. Gelingt es, sind **alle Aufgaben 30 s blockiert**. Rettung: Am Host-Laptop wird das **Space-Shooter-Minigame** gespielt (8 Asteroiden abschießen, 3 Leben, Maus oder Pfeiltasten) — Sieg = Hack abgewehrt.
+
+## 🏆 Gewinnbedingungen
+
+- **Crew gewinnt:** alle Aufgaben erledigt · alle Impostor rausgewählt · Sheriff erschießt den Impostor
+- **Impostor gewinnt:** gleich viele lebende Impostor wie Crew · Session-Timer (Standard 12 Min) läuft ab
+- **Jester gewinnt allein:** er wird rausgewählt
+
+## ⚙️ Standard-Einstellungen
+
+1 Impostor · 4 Aufgaben pro Crew · 12 Min Session · 2 Min Diskussion · 45 s Wahl · Sonderrollen aus · eigene Aufgaben (bis 20) optional mischbar
+
+## 🛠️ Technik
+
+- Monorepo: `shared` (Typen, Stationen, Aufgaben-Paket EN/DE), `server` (Express + Socket.IO, komplette Spiellogik), `client` (React/Vite, Kamera-QR-Scanner, Canvas-Minigame, Animationen)
+- Handy und Laptop verbinden sich über das lokale Netzwerk oder Internet; automatischer Rejoin per Session-Token
+- Englisch + Deutsch umschaltbar, Soundeffekte + Hintergrundmusik (Meeting, Alarm, Tag, Aufgabe, Reveal)
+- 24 Unit-Tests + Smoke-Test mit 32 Checks simulieren komplette Spiele
