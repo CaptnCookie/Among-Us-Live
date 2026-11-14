@@ -10,7 +10,7 @@ function makeRoom(playerCount: number, overrides: Partial<typeof DEFAULT_SETTING
   const room = new Room(io, 'TEST');
   for (let i = 0; i < playerCount; i++) room.addPlayer(`p${i}`, `Player${i}`, false);
   room.hostId = 'p0';
-  room.settings = { ...DEFAULT_SETTINGS, killCooldownSeconds: 0, ...overrides };
+  room.settings = { ...DEFAULT_SETTINGS, killCooldownSeconds: 0, coopTasks: 0, ...overrides };
   return room;
 }
 
@@ -459,6 +459,28 @@ test('a player who was never tagged cannot confirm themselves as ghost', () => {
   room.tagImpostorAction(impostor.id, crew.id);
   room.confirmTag(crew.id);
   assert.ok(crew.ghost, 'a genuinely tagged player can still confirm');
+});
+
+test('coop tasks need both partners to scan the same station', () => {
+  const room = makeRoom(4, { coopTasks: 1 });
+  room.start();
+  const coop = room.tasks.find((t) => t.coop);
+  assert.ok(coop, 'a coop task was created');
+  assert.ok(coop.partnerId, 'the coop task has a partner');
+  const a = room.players.find((p) => p.id === coop.assignedTo)!;
+  const b = room.players.find((p) => p.id === coop.partnerId)!;
+  const code = stationCode(coop.stationId);
+  assert.ok(room.view(b.id).you.tasks.some((t) => t.id === coop.id), 'the partner sees the task');
+  room.completeTask(a.id, coop.id, code);
+  assert.ok(!coop.done, 'one scan is not enough');
+  assert.deepEqual(coop.scannedBy, [a.id]);
+  room.completeTask(b.id, coop.id, code);
+  assert.ok(coop.done, 'both scans complete the task');
+  assert.throws(() => room.completeTask(a.id, coop.id, code), /ALREADY_DONE/);
+  const outsider = crewOf(room).find((p) => p.id !== a.id && p.id !== b.id);
+  if (outsider) assert.throws(() => room.completeTask(outsider.id, coop.id, code), /NOT_YOUR_TASK/, 'a third player is not part of the coop task');
+  const impostor = impostorOf(room);
+  assert.throws(() => room.completeTask(impostor.id, coop.id, code), /NOT_YOUR_TASK/, 'the impostor is not part of the coop task');
 });
 
 test('a tagged player can deny the kill; the impostor cooldown stays used', () => {

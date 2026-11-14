@@ -15,7 +15,7 @@ import {
   type VoteTally,
   type WinReason,
 } from '@aul/shared';
-import { TASK_PACK } from '@aul/shared/tasks';
+import { TASK_PACK, COOP_TASK_PACK } from '@aul/shared/tasks';
 import { randomUUID } from 'node:crypto';
 import type { Server, Socket } from 'socket.io';
 
@@ -178,6 +178,24 @@ export class Room {
       }
     }
 
+    const coopCrew = shuffle([...crew]);
+    const coopTemplates = shuffle([...COOP_TASK_PACK]);
+    const pairs = Math.min(this.settings.coopTasks, Math.floor(coopCrew.length / 2));
+    for (let i = 0; i < pairs; i++) {
+      const station = STATIONS[Math.floor(Math.random() * STATIONS.length)];
+      this.tasks.push({
+        id: `c${i}`,
+        stationId: station.id,
+        text: coopTemplates[i % coopTemplates.length].text,
+        assignedTo: coopCrew[2 * i].id,
+        done: false,
+        lockedUntil: null,
+        coop: true,
+        partnerId: coopCrew[2 * i + 1].id,
+        scannedBy: [],
+      });
+    }
+
     const fakers = this.players.filter((p) => p.role === 'impostor' || p.role === 'jester');
     let f = 0;
     for (const player of fakers) {
@@ -265,8 +283,14 @@ export class Room {
     let r = 0;
     for (const g of gone) {
       for (const task of this.tasks) {
-        if (task.assignedTo === g.id && !task.done && !task.fake) {
+        if (task.done || task.fake) continue;
+        if (task.assignedTo === g.id) {
           task.assignedTo = receivers[r % receivers.length].id;
+          if (task.coop) task.scannedBy = (task.scannedBy ?? []).filter((id) => id === task.assignedTo || id === task.partnerId);
+          r++;
+        } else if (task.partnerId === g.id) {
+          task.partnerId = receivers[r % receivers.length].id;
+          task.scannedBy = (task.scannedBy ?? []).filter((id) => id === task.assignedTo || id === task.partnerId);
           r++;
         }
       }
@@ -327,11 +351,20 @@ export class Room {
     if (this.alarmFixStation) throw new Error('ALARM_ACTIVE');
     if (this.hackUntil && this.hackUntil > Date.now()) throw new Error('HACK_ACTIVE');
     const task = this.tasks.find((t) => t.id === taskId);
-    if (!task || task.assignedTo !== playerId) throw new Error('NOT_YOUR_TASK');
+    if (!task || (task.assignedTo !== playerId && task.partnerId !== playerId)) throw new Error('NOT_YOUR_TASK');
     if (task.done) throw new Error('ALREADY_DONE');
     if (task.lockedUntil && task.lockedUntil > Date.now()) throw new Error('TASK_LOCKED');
     const stationId = this.parseStation(stationCodeStr);
     if (stationId !== task.stationId) throw new Error('WRONG_STATION');
+    if (task.coop) {
+      task.scannedBy = task.scannedBy ?? [];
+      if (!task.scannedBy.includes(playerId)) task.scannedBy.push(playerId);
+      if (task.scannedBy.length < 2) {
+        const partnerId = task.assignedTo === playerId ? task.partnerId : task.assignedTo;
+        if (partnerId) this.io.to(partnerId).emit('coop:scanned');
+        return;
+      }
+    }
     task.done = true;
     this.checkWin();
   }
@@ -644,7 +677,7 @@ export class Room {
         role: p?.role ?? null,
         special: p?.special ?? null,
         ghost: p?.ghost ?? false,
-        tasks: this.tasks.filter((t) => t.assignedTo === forId),
+        tasks: this.tasks.filter((t) => t.assignedTo === forId || t.partnerId === forId),
         sabotageAvailable:
           isImpostor && this.phase === 'playing' && !this.alarmFixStation ? ['alarm', 'lock'] : [],
         canVote: !!p && !p.ghost && this.phase === 'voting',

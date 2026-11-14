@@ -72,13 +72,16 @@ export default function Game({
     };
     const onBlocked = () => notify(t('tagBlocked'));
     const onDenied = () => notify(t('tagDenied'));
+    const onCoopScanned = () => notify(t('coopScanned'));
     socket.on('tagged:you', onTagged);
     socket.on('tag:blocked', onBlocked);
     socket.on('tag:denied', onDenied);
+    socket.on('coop:scanned', onCoopScanned);
     return () => {
       socket.off('tagged:you', onTagged);
       socket.off('tag:blocked', onBlocked);
       socket.off('tag:denied', onDenied);
+      socket.off('coop:scanned', onCoopScanned);
     };
   }, [notify, t]);
 
@@ -175,6 +178,9 @@ export default function Game({
                 <div className="station">{task.stationId}</div>
                 <div>
                   <div>{task.text[lang]}</div>
+                  {task.coop && !task.done && task.scannedBy && task.scannedBy.length > 0 && (
+                    <div className="muted">{t('coopWaiting')}</div>
+                  )}
                   {!task.done && (
                     <button className="btn info" style={{ width: 'auto', padding: '8px 14px' }} onClick={() => setScanningTask(task)}>
                       {t('scan')}

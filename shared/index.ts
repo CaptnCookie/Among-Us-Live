@@ -31,6 +31,9 @@ export type Task = {
   done: boolean;
   lockedUntil: number | null;
   fake?: boolean;
+  coop?: boolean;
+  partnerId?: string;
+  scannedBy?: string[];
 };
 
 export type GamePhase = 'lobby' | 'playing' | 'meeting' | 'voting' | 'gameover';
@@ -46,6 +49,7 @@ export type WinReason = 'tasks' | 'impostors_equal' | 'timer' | 'ejected' | 'sho
 export type GameSettings = {
   impostorCount: number;
   tasksPerCrew: number;
+  coopTasks: number;
   sessionSeconds: number;
   discussionSeconds: number;
   votingSeconds: number;
@@ -144,6 +148,7 @@ export type Ok<T> = { ok: true; data: T } | { ok: false; error: string };
 export const DEFAULT_SETTINGS: GameSettings = {
   impostorCount: 1,
   tasksPerCrew: 4,
+  coopTasks: 1,
   sessionSeconds: 12 * 60,
   discussionSeconds: 120,
   votingSeconds: 45,
