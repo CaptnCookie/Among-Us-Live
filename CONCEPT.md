@@ -45,7 +45,8 @@ Der Laptop ist **kein Spieler**, sondern Server + Leitstand:
 
 ## 🏆 Gewinnbedingungen
 
-- **Crew gewinnt:** alle Aufgaben erledigt · alle Impostor rausgewählt · Sheriff erschießt den Impostor
+- **Crew gewinnt:** alle Aufgaben erledigt · alle Impostor rausgewählt/erschossen. Der Sheriff kann einmal schießen: trifft er den letzten Impostor, gewinnt die Crew sofort; trifft er einen von mehreren, startet ein Meeting („Der Sheriff hat geschossen!“); trifft er einen Unschuldigen, wird der Sheriff selbst Geist.
+- **Geheimhaltung:** Der Impostor sieht nur andere Impostor – die Identität von Jester, Doctor und Sheriff bleibt vor ihm verborgen.
 - **Geister** (Crew UND Impostor) dürfen nicht mehr töten/wählen; Crew-Geister erledigen weiter echte Aufgaben
 - **Impostor gewinnt:** gleich viele lebende Impostor wie Crew · Session-Timer (Standard 12 Min) läuft ab
 - **Jester gewinnt allein:** er wird rausgewählt

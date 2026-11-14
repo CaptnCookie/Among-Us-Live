@@ -101,7 +101,9 @@ export default function App() {
             ? t('meetingReport')
             : view.meeting.reason === 'emergency'
               ? t('meetingEmergency')
-              : t('meetingTag'),
+              : view.meeting.reason === 'shot'
+                ? t('meetingShot')
+                : t('meetingTag'),
         );
         sound.play('meeting');
       }

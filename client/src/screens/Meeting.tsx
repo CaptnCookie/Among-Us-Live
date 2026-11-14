@@ -33,7 +33,9 @@ export default function Meeting({
       ? t('meetingReport')
       : meeting.reason === 'emergency'
         ? t('meetingEmergency')
-        : t('meetingTag')
+        : meeting.reason === 'shot'
+          ? t('meetingShot')
+          : t('meetingTag')
     : '';
 
   const vote = (targetId: string | null) => {

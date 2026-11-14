@@ -483,6 +483,81 @@ test('coop tasks need both partners to scan the same station', () => {
   assert.throws(() => room.completeTask(impostor.id, coop.id, code), /NOT_YOUR_TASK/, 'the impostor is not part of the coop task');
 });
 
+test('the impostor sees other impostors but not jester, doctor or sheriff', () => {
+  const room = makeRoom(6, { enabledSpecials: ['jester', 'doctor', 'sheriff'] });
+  room.start();
+  const impostor = impostorOf(room);
+  const jester = room.players.find((p) => p.role === 'jester')!;
+  const doctor = room.players.find((p) => p.special === 'doctor')!;
+  const sheriff = room.players.find((p) => p.special === 'sheriff')!;
+  const view = room.view(impostor.id);
+  const shown = new Map(view.players.map((p) => [p.id, p.role]));
+  assert.equal(shown.get(jester.id), null, 'the jester stays hidden');
+  assert.equal(shown.get(doctor.id), null, 'the doctor stays hidden');
+  assert.equal(shown.get(sheriff.id), null, 'the sheriff stays hidden');
+  assert.equal(shown.get(impostor.id), 'impostor');
+  const crewView = room.view(crewOf(room)[0].id);
+  const crewShown = new Map(crewView.players.map((p) => [p.id, p.role]));
+  assert.equal(crewShown.get(impostor.id), null, 'crew cannot see the impostor');
+});
+
+test('sheriff shooting one of two impostors starts a meeting instead of winning', () => {
+  const room = makeRoom(7, { enabledSpecials: ['sheriff'], impostorCount: 2 });
+  room.start();
+  const sheriff = room.players.find((p) => p.special === 'sheriff')!;
+  const impostors = room.players.filter((p) => p.role === 'impostor');
+  assert.equal(impostors.length, 2);
+  room.sheriffShoot(sheriff.id, impostors[0].id);
+  assert.ok(impostors[0].ghost);
+  assert.equal(room.winner, null, 'the game continues with one impostor left');
+  assert.equal(room.phase, 'meeting');
+  assert.equal(room.meetingReason, 'shot');
+});
+
+test('coopTasks can be set back to zero and is capped', () => {
+  const room = makeRoom(3);
+  room.updateSettings(room.hostId, { coopTasks: 2 });
+  assert.equal(room.settings.coopTasks, 2);
+  room.updateSettings(room.hostId, { coopTasks: 0 });
+  assert.equal(room.settings.coopTasks, 0);
+  room.updateSettings(room.hostId, { coopTasks: 99 });
+  assert.equal(room.settings.coopTasks, 3, 'coopTasks is capped');
+  room.updateSettings(room.hostId, { tasksPerCrew: 1000 });
+  assert.equal(room.settings.tasksPerCrew, 10, 'tasksPerCrew is capped');
+});
+
+test('a coop task is re-paired with a connected crewmate when a partner disconnects', () => {
+  const room = makeRoom(4, { coopTasks: 1 });
+  room.start();
+  const coop = room.tasks.find((t) => t.coop)!;
+  const a = room.players.find((p) => p.id === coop.assignedTo)!;
+  const b = room.players.find((p) => p.id === coop.partnerId)!;
+  const third = crewOf(room).find((p) => p.id !== a.id && p.id !== b.id)!;
+  b.connected = false;
+  b.disconnectedAt = Date.now() - 61000;
+  room.reassignOrphanTasks();
+  assert.equal(coop.partnerId, third.id, 'the task is re-paired');
+  const code = stationCode(coop.stationId);
+  room.completeTask(a.id, coop.id, code);
+  room.completeTask(third.id, coop.id, code);
+  assert.ok(coop.done, 'the new pair can complete the task');
+});
+
+test('a coop task becomes solo when no other crewmate is available', () => {
+  const room = makeRoom(3, { coopTasks: 1 });
+  room.start();
+  const coop = room.tasks.find((t) => t.coop)!;
+  const a = room.players.find((p) => p.id === coop.assignedTo)!;
+  const b = room.players.find((p) => p.id === coop.partnerId)!;
+  b.connected = false;
+  b.disconnectedAt = Date.now() - 61000;
+  room.reassignOrphanTasks();
+  assert.ok(!coop.coop, 'the task was converted to solo');
+  const code = stationCode(coop.stationId);
+  room.completeTask(a.id, coop.id, code);
+  assert.ok(coop.done, 'the remaining player can complete it alone');
+});
+
 test('a tagged player can deny the kill; the impostor cooldown stays used', () => {
   const room = makeRoom(3, { killCooldownSeconds: 30 });
   room.start();

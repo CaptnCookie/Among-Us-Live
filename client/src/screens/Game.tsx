@@ -66,6 +66,10 @@ export default function Game({
   }, []);
 
   useEffect(() => {
+    if (room.phase !== 'playing') setTagged(false);
+  }, [room.phase]);
+
+  useEffect(() => {
     const onTagged = () => {
       setTagged(true);
       sound.play('tagged');
@@ -280,7 +284,12 @@ export default function Game({
               <button
                 className="btn info"
                 onClick={() => {
-                  socket.emit('shield:player', shieldTarget, () => {});
+                  socket.emit('shield:player', shieldTarget, (res: { ok: boolean; error?: string }) => {
+                    if (!res.ok) {
+                      const key = `err_${res.error ?? ''}`;
+                      notify(t(key) === key ? t('err_default') : t(key));
+                    }
+                  });
                   setShieldTarget(null);
                 }}
               >
@@ -314,7 +323,12 @@ export default function Game({
               <button
                 className="btn danger"
                 onClick={() => {
-                  socket.emit('sheriff:shoot', shootTarget, () => {});
+                  socket.emit('sheriff:shoot', shootTarget, (res: { ok: boolean; error?: string }) => {
+                    if (!res.ok) {
+                      const key = `err_${res.error ?? ''}`;
+                      notify(t(key) === key ? t('err_default') : t(key));
+                    }
+                  });
                   setShootTarget(null);
                 }}
               >
@@ -334,7 +348,7 @@ export default function Game({
         </div>
       )}
 
-      {!room.you.ghost && (
+      {!room.you.ghost && room.phase === 'playing' && (
         <div style={{ position: 'fixed', bottom: 12, left: 12, right: 12, maxWidth: 528, margin: '0 auto' }}>
           <div className="row">
             <button className="btn danger" style={{ margin: 0 }} onClick={() => callMeeting('report')}>

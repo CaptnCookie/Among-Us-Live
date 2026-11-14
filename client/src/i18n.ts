@@ -58,6 +58,7 @@ export const STRINGS: Dict = {
   meetingReport: { en: 'A body was reported!', de: 'Eine Leiche wurde gemeldet!' },
   meetingEmergency: { en: 'Emergency meeting!', de: 'Notfallmeeting!' },
   meetingTag: { en: 'A player was tagged!', de: 'Ein Spieler wurde abgeschossen!' },
+  meetingShot: { en: 'The sheriff has shot!', de: 'Der Sheriff hat geschossen!' },
   discuss: { en: 'Discuss — who is the impostor?', de: 'Diskutiert — wer ist der Verräter?' },
   voteNow: { en: 'Vote now', de: 'Jetzt wählen' },
   vote: { en: 'Vote', de: 'Wählen' },

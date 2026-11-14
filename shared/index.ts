@@ -40,7 +40,7 @@ export type GamePhase = 'lobby' | 'playing' | 'meeting' | 'voting' | 'gameover';
 
 export type SabotageType = 'alarm' | 'lock';
 
-export type MeetingReason = 'report' | 'emergency' | 'tag';
+export type MeetingReason = 'report' | 'emergency' | 'tag' | 'shot';
 
 export type VoteTally = { playerId: string | null; count: number }[];
 

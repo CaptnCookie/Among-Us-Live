@@ -160,12 +160,13 @@ export class Room {
     const crew = this.players.filter((p) => p.role === 'crew');
     const custom = this.settings.customTasks.map((text) => ({ text: { en: text, de: text } }));
     const templates = shuffle([...TASK_PACK, ...custom]);
+    const stationOrder = shuffle([...STATIONS]);
     this.tasks = [];
     let t = 0;
     for (const player of crew) {
       for (let i = 0; i < this.settings.tasksPerCrew; i++) {
         const template = templates[t % templates.length];
-        const station = STATIONS[(t + Math.floor(Math.random() * STATIONS.length)) % STATIONS.length];
+        const station = stationOrder[t % stationOrder.length];
         this.tasks.push({
           id: `t${t}`,
           stationId: station.id,
@@ -201,7 +202,7 @@ export class Room {
     for (const player of fakers) {
       for (let i = 0; i < this.settings.tasksPerCrew; i++) {
         const template = templates[(t + f) % templates.length];
-        const station = STATIONS[(t + f + Math.floor(Math.random() * STATIONS.length)) % STATIONS.length];
+        const station = stationOrder[(t + f) % stationOrder.length];
         this.tasks.push({
           id: `f${f}`,
           stationId: station.id,
@@ -285,13 +286,33 @@ export class Room {
       for (const task of this.tasks) {
         if (task.done || task.fake) continue;
         if (task.assignedTo === g.id) {
-          task.assignedTo = receivers[r % receivers.length].id;
-          if (task.coop) task.scannedBy = (task.scannedBy ?? []).filter((id) => id === task.assignedTo || id === task.partnerId);
-          r++;
+          if (task.coop && task.partnerId) {
+            const pool = receivers.filter((x) => x.id !== task.partnerId);
+            if (pool.length > 0) {
+              task.assignedTo = pool[r % pool.length].id;
+              task.scannedBy = (task.scannedBy ?? []).filter((id) => id === task.assignedTo || id === task.partnerId);
+              r++;
+            } else {
+              task.assignedTo = task.partnerId;
+              task.partnerId = undefined;
+              task.coop = false;
+              task.scannedBy = [];
+            }
+          } else {
+            task.assignedTo = receivers[r % receivers.length].id;
+            r++;
+          }
         } else if (task.partnerId === g.id) {
-          task.partnerId = receivers[r % receivers.length].id;
-          task.scannedBy = (task.scannedBy ?? []).filter((id) => id === task.assignedTo || id === task.partnerId);
-          r++;
+          const pool = receivers.filter((x) => x.id !== task.assignedTo);
+          if (pool.length > 0) {
+            task.partnerId = pool[r % pool.length].id;
+            task.scannedBy = (task.scannedBy ?? []).filter((id) => id === task.assignedTo || id === task.partnerId);
+            r++;
+          } else {
+            task.partnerId = undefined;
+            task.coop = false;
+            task.scannedBy = [];
+          }
         }
       }
     }
@@ -517,7 +538,12 @@ export class Room {
     this.sheriffShotUsed = true;
     if (target.role === 'impostor') {
       target.ghost = true;
-      this.finish('crew', 'shot');
+      if (this.aliveImpostors().length === 0) {
+        this.finish('crew', 'shot');
+        return;
+      }
+      this.meetingReason = 'shot';
+      this.beginDiscussion();
       return;
     }
     sheriff.ghost = true;
@@ -634,16 +660,20 @@ export class Room {
   updateSettings(byId: string, patch: Partial<GameSettings>): void {
     if (byId !== this.hostId) throw new Error('ONLY_HOST');
     if (this.phase !== 'lobby') throw new Error('ONLY_IN_LOBBY');
-    for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof GameSettings)[]) {
+    const limits: Partial<Record<keyof GameSettings, [number, number]>> = {
+      impostorCount: [1, 4],
+      tasksPerCrew: [1, 10],
+      coopTasks: [0, 3],
+      sessionSeconds: [60, 7200],
+      discussionSeconds: [15, 600],
+      votingSeconds: [15, 300],
+      killCooldownSeconds: [0, 300],
+    };
+    for (const key of Object.keys(limits) as (keyof GameSettings)[]) {
       const value = patch[key];
-      if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
-        (this.settings[key] as number) = Math.floor(value);
-      }
-    }
-    if (patch.killCooldownSeconds !== undefined) {
-      const v = patch.killCooldownSeconds;
-      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
-        this.settings.killCooldownSeconds = Math.min(300, Math.floor(v));
+      const [min, max] = limits[key]!;
+      if (typeof value === 'number' && Number.isFinite(value)) {
+        (this.settings[key] as number) = Math.max(min, Math.min(max, Math.floor(value)));
       }
     }
     if (Array.isArray(patch.enabledSpecials)) {
@@ -656,7 +686,6 @@ export class Room {
         .filter(Boolean)
         .slice(0, 20);
     }
-    this.settings.impostorCount = Math.max(1, this.settings.impostorCount);
   }
 
   view(forId: string): RoomView {
@@ -668,7 +697,10 @@ export class Room {
       phase: this.phase,
       players: this.players.map((x) => ({
         ...x,
-        role: this.phase === 'lobby' || this.phase === 'gameover' || isImpostor || x.id === forId ? x.role : null,
+        role:
+          this.phase === 'lobby' || this.phase === 'gameover' || x.id === forId || (isImpostor && x.role === 'impostor')
+            ? x.role
+            : null,
       })),
       hostId: this.hostId,
       settings: this.settings,
@@ -705,7 +737,7 @@ export class Room {
       alarmFixStation: this.alarmFixStation,
       hackWindowUntil: this.hackWindowUntil,
       hackUntil: this.hackUntil && this.hackUntil > now ? this.hackUntil : null,
-      nextHackWindowAt: this.phase === 'playing' ? this.nextHackWindowAt : null,
+      nextHackWindowAt: this.phase === 'playing' && isImpostor ? this.nextHackWindowAt : null,
       winner: this.winner,
       winReason: this.winReason,
       sessionEndsAt: this.phase === 'playing' ? this.sessionEndsAt : null,
