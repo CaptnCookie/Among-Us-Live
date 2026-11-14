@@ -36,6 +36,15 @@ const io = new Server(httpServer, { cors: { origin: true } });
 registerGameHandlers(io);
 
 const PORT = Number(process.env.PORT ?? 3001);
+httpServer.on('error', (err: NodeJS.ErrnoException) => {
+  if (err.code === 'EADDRINUSE') {
+    console.error(`\nPort ${PORT} is already in use — an older server instance is probably still running.`);
+    console.error(`Stop it first, e.g.:  kill $(lsof -ti:${PORT})   (or: fuser -k ${PORT}/tcp)`);
+    console.error(`Or start this server on another port:  PORT=3002 npm start\n`);
+    process.exit(1);
+  }
+  throw err;
+});
 httpServer.listen(PORT, () => {
   console.log(`among-us-live server listening on http://0.0.0.0:${PORT}`);
 });
