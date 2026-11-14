@@ -715,3 +715,63 @@ h2 { font-size: 1.05rem; margin: 18px 0 8px; color: var(--accent-2); }
   color: var(--accent-2);
   font-weight: 700;
 }
+
+.confetti {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 40;
+}
+
+.confetti span {
+  position: absolute;
+  top: -20px;
+  border-radius: 2px;
+  animation: confetti-fall linear infinite;
+}
+
+@keyframes confetti-fall {
+  0% {
+    transform: translateY(-10vh) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(110vh) rotate(720deg);
+    opacity: 0.6;
+  }
+}
+
+.stats-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  text-align: left;
+}
+
+.stats-list li {
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.stats-list li:last-child {
+  border-bottom: none;
+}
+
+.station-names-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 12px;
+}
+
+@media (max-width: 500px) {
+  .station-names-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.role-again {
+  display: block;
+  font-size: 0.85rem;
+  opacity: 0.85;
+}

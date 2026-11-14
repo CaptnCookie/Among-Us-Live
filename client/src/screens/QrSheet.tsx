@@ -36,6 +36,10 @@ export default function QrSheet({ lang, setLang }: { lang: Lang; setLang: (l: La
 
   useEffect(() => {
     let cancelled = false;
+    let customNames: string[] = [];
+    try {
+      customNames = JSON.parse(localStorage.getItem('aul-station-names') ?? '[]');
+    } catch {}
     const stationTasks = new Map<string, SheetTask[]>();
     const add = (stationId: string, task: SheetTask) => {
       const list = stationTasks.get(stationId) ?? [];
@@ -49,10 +53,11 @@ export default function QrSheet({ lang, setLang }: { lang: Lang; setLang: (l: La
       add(STATIONS[i % STATIONS.length].id, { text: tpl.text, coop: true });
     });
     Promise.all(
-      STATIONS.map(async (station) => {
+      STATIONS.map(async (station, i) => {
         const payload = stationCode(station.id);
         const dataUrl = await QRCode.toDataURL(payload, { width: 320, margin: 2 });
-        return { label: station.label, dataUrl, payload, tasks: stationTasks.get(station.id) ?? [] };
+        const custom = (customNames[i] ?? '').trim();
+        return { label: custom ? `${custom} (${station.label})` : station.label, dataUrl, payload, tasks: stationTasks.get(station.id) ?? [] };
       }),
     ).then((result) => {
       if (!cancelled) setCells(result);

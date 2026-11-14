@@ -38,6 +38,10 @@ export default function Lobby({
       .catch(() => setJoinQr(null));
   }, [room.code]);
 
+  useEffect(() => {
+    localStorage.setItem('aul-station-names', JSON.stringify(room.settings.stationNames));
+  }, [room.settings.stationNames]);
+
   return (
     <div>
       <div className="row">

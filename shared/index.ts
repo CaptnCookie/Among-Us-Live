@@ -1,10 +1,19 @@
 export type Lang = 'en' | 'de';
 
-export type Role = 'crew' | 'impostor' | 'jester';
-export type Special = 'doctor' | 'sheriff' | 'scientist' | 'guard';
-export type OptionalRole = Special | 'jester';
+export type Role = 'crew' | 'impostor' | 'jester' | 'executioner';
+export type Special = 'doctor' | 'sheriff' | 'scientist' | 'guard' | 'engineer' | 'noisemaker';
+export type OptionalRole = Special | 'jester' | 'executioner';
 export type Winner = Role;
-export const OPTIONAL_ROLES: OptionalRole[] = ['jester', 'doctor', 'sheriff', 'scientist', 'guard'];
+export const OPTIONAL_ROLES: OptionalRole[] = [
+  'jester',
+  'executioner',
+  'doctor',
+  'sheriff',
+  'scientist',
+  'guard',
+  'engineer',
+  'noisemaker',
+];
 
 export type PlayerState = {
   id: string;
@@ -47,7 +56,9 @@ export type MeetingReason = 'report' | 'emergency' | 'tag' | 'shot';
 
 export type VoteTally = { playerId: string | null; count: number }[];
 
-export type WinReason = 'tasks' | 'impostors_equal' | 'timer' | 'ejected' | 'shot' | 'jester_voted';
+export type WinReason = 'tasks' | 'impostors_equal' | 'timer' | 'ejected' | 'shot' | 'jester_voted' | 'executioner_target';
+
+export type GameStat = { type: string; by: string; target: string; stationId: string | null; at: number };
 
 export type GameSettings = {
   impostorCount: number;
@@ -60,6 +71,8 @@ export type GameSettings = {
   killCooldownSeconds: number;
   enabledSpecials: OptionalRole[];
   customTasks: string[];
+  stationNames: string[];
+  confirmEjects: boolean;
 };
 
 export const HEARTBEAT_TIMEOUT_MS = 45_000;
@@ -98,6 +111,9 @@ export type RoomView = {
     vitalsLeft: number;
     canGuard: boolean;
     guardLeft: number;
+    canEngineer: boolean;
+    engineerLeft: number;
+    executionerTarget: string | null;
     shieldTargetId: string | null;
     hackCode: string | null;
     tagReadyAt: number | null;
@@ -105,6 +121,7 @@ export type RoomView = {
   };
   stationLabels: string[];
   taskProgress: { done: number; total: number };
+  stats: GameStat[];
   yourToken: string | null;
   meeting: {
     reason: MeetingReason;
@@ -112,7 +129,7 @@ export type RoomView = {
     votingEndsAt: number | null;
     votedPlayerIds: string[];
   } | null;
-  voteResult: { ejected: string | null; tally: VoteTally } | null;
+  voteResult: { ejected: string | null; ejectedRole: Role | null; tally: VoteTally } | null;
   alarmFixStation: string | null;
   hackWindowUntil: number | null;
   hackUntil: number | null;
@@ -151,6 +168,7 @@ export type ServerToClient = {
   'tagged:you': () => void;
   'tag:blocked': () => void;
   'alarm': (until: number) => void;
+  'noisemaker:alert': (data: { playerId: string; name: string; stationId: string | null }) => void;
   'error': (message: string) => void;
 };
 
@@ -167,6 +185,8 @@ export const DEFAULT_SETTINGS: GameSettings = {
   killCooldownSeconds: 30,
   enabledSpecials: [],
   customTasks: [],
+  stationNames: ['','','','','','','',''],
+  confirmEjects: true,
 };
 
 export const STATIONS: Station[] = 'ABCDEFGH'.split('').map((label) => ({ id: label, label }));
@@ -175,4 +195,10 @@ export const QR_PREFIX = 'AUL';
 
 export function stationCode(stationId: string): string {
   return `${QR_PREFIX}:${stationId}`;
+}
+
+export function stationLabel(settings: GameSettings, stationId: string): string {
+  const i = STATIONS.findIndex((s) => s.id === stationId);
+  const custom = i >= 0 ? (settings.stationNames?.[i] ?? '').trim() : '';
+  return custom || stationId;
 }

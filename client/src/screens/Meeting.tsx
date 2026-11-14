@@ -67,7 +67,16 @@ export default function Meeting({
         <div className="panel center">
           {lastResult.ejected ? (
             <p>
-              <strong>{room.players.find((p) => p.id === lastResult.ejected)?.name}</strong> {t('ejected')}
+              <strong>{room.players.find((p) => p.id === lastResult.ejected)?.name}</strong>{' '}
+              {lastResult.ejectedRole
+                ? lastResult.ejectedRole === 'impostor'
+                  ? t('roleHintImpostor')
+                  : lastResult.ejectedRole === 'jester'
+                    ? t('roleHintJester')
+                    : lastResult.ejectedRole === 'executioner'
+                      ? t('roleHintExecutioner')
+                      : t('roleHintNotImpostor')
+                : t('ejected')}
             </p>
           ) : (
             <p>{t('noEjection')}</p>

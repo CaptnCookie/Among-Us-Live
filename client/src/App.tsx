@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RoomView } from '@aul/shared';
 import type { Lang } from '@aul/shared';
+import { stationLabel } from '@aul/shared';
 import { socket } from './socket';
 import { makeT } from './i18n';
 import { sound } from './sound';
+import { vibrate } from './haptics';
 import Starfield from './components/Starfield';
 import RoleReveal from './components/RoleReveal';
 import Ejection from './components/Ejection';
@@ -40,12 +42,14 @@ export default function App() {
   const [flash, setFlash] = useState<string | null>(null);
   const [disconnected, setDisconnected] = useState(false);
   const [showReveal, setShowReveal] = useState(false);
-  const [ejection, setEjection] = useState<{ name: string; color: number } | null>(null);
+  const [ejection, setEjection] = useState<{ name: string; color: number; text: string } | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
   const prevPhase = useRef<string>('lobby');
   const prevVoteResult = useRef<string | null>(null);
   const prevMeeting = useRef<boolean>(false);
   const hydrated = useRef(false);
+  const roomRef = useRef<RoomView | null>(null);
+  roomRef.current = room;
 
   const t = useMemo(() => makeT(lang), [lang]);
 
@@ -83,7 +87,19 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const onAlarm = () => sound.startAlarm();
+    const onAlarm = () => {
+      sound.startAlarm();
+      vibrate([300, 120, 300]);
+    };
+    const onNoisemaker = (data: { playerId: string; name: string; stationId: string | null }) => {
+      if (data.playerId === roomRef.current?.you.id) {
+        sound.play('alarm');
+        vibrate([500, 150, 500]);
+      }
+      const settings = roomRef.current?.settings;
+      const station = data.stationId && settings ? stationLabel(settings, data.stationId) : data.stationId ?? '?';
+      setFlash(t('noisemakerAlert').replace('{name}', data.name).replace('{station}', station));
+    };
     const onUpdate = (view: RoomView) => {
       if (view.yourToken) {
         const current = loadSession();
@@ -102,19 +118,38 @@ export default function App() {
       if (prevPhase.current === 'lobby' && view.phase === 'playing') {
         setShowReveal(true);
         sound.play('reveal');
+        vibrate([80, 60, 80]);
       }
       if (view.phase === 'gameover' && prevPhase.current !== 'gameover') {
         const you = view.players.find((p) => p.id === view.you.id);
         const role = you?.role;
         const won =
-          view.winner === 'jester' ? role === 'jester' : view.winner === 'crew' ? role === 'crew' : role === 'impostor';
+          view.winner === 'jester'
+            ? role === 'jester'
+            : view.winner === 'executioner'
+              ? role === 'executioner'
+              : view.winner === 'crew'
+                ? role === 'crew'
+                : role === 'impostor';
         sound.play(won ? 'victory' : 'defeat');
+        vibrate(won ? [150, 80, 150, 80, 300] : 250);
       }
       if (view.voteResult?.ejected && view.voteResult.ejected !== prevVoteResult.current) {
         const ejected = view.players.find((p) => p.id === view.voteResult?.ejected);
         if (ejected) {
-          setEjection({ name: ejected.name, color: ejected.color });
+          const ejectedRole = view.voteResult.ejectedRole;
+          const hintText = !ejectedRole
+            ? t('ejected')
+            : ejectedRole === 'impostor'
+              ? t('roleHintImpostor')
+              : ejectedRole === 'jester'
+                ? t('roleHintJester')
+                : ejectedRole === 'executioner'
+                  ? t('roleHintExecutioner')
+                  : t('roleHintNotImpostor');
+          setEjection({ name: ejected.name, color: ejected.color, text: hintText });
           sound.play('ejection');
+          vibrate(150);
         }
       }
       prevVoteResult.current = view.voteResult?.ejected ?? null;
@@ -130,6 +165,7 @@ export default function App() {
                 : t('meetingTag'),
         );
         sound.play('meeting');
+        vibrate([120, 60, 120]);
       }
       prevMeeting.current = inMeeting;
       prevPhase.current = view.phase;
@@ -143,6 +179,7 @@ export default function App() {
       setBanner(null);
       sound.stopAlarm();
     };
+    roomRef.current = null;
     const onDisconnect = () => setDisconnected(true);
     const onConnect = () => {
       setDisconnected(false);
@@ -158,17 +195,50 @@ export default function App() {
     };
     socket.on('room:update', onUpdate);
     socket.on('alarm', onAlarm);
+    socket.on('noisemaker:alert', onNoisemaker);
     socket.on('room:close', onClose);
     socket.on('disconnect', onDisconnect);
     socket.on('connect', onConnect);
     return () => {
       socket.off('room:update', onUpdate);
       socket.off('alarm', onAlarm);
+      socket.off('noisemaker:alert', onNoisemaker);
       socket.off('room:close', onClose);
       socket.off('disconnect', onDisconnect);
       socket.off('connect', onConnect);
     };
   }, [t]);
+
+  useEffect(() => {
+    let sentinel: { release: () => Promise<void> } | null = null;
+    let released = false;
+    const acquire = async () => {
+      try {
+        const nav = navigator as Navigator & { wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void>; released: boolean }> } };
+        if (!nav.wakeLock || released || sentinel) return;
+        sentinel = await nav.wakeLock.request('screen');
+      } catch {}
+    };
+    const release = () => {
+      const s = sentinel;
+      sentinel = null;
+      s?.release().catch(() => {});
+    };
+    if (room && room.phase !== 'gameover') acquire();
+    else release();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && room && room.phase !== 'gameover') {
+        release();
+        acquire();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      released = true;
+      document.removeEventListener('visibilitychange', onVisible);
+      release();
+    };
+  }, [room?.phase, room === null]);
 
   useEffect(() => {
     if (!flash) return;
@@ -259,7 +329,8 @@ export default function App() {
             ) : (
               <>
                 <p>
-                  {t('alarmFixHint')} <strong>{room?.alarmFixStation}</strong>
+                  {t('alarmFixHint')}{' '}
+                  <strong>{room?.alarmFixStation ? stationLabel(room.settings, room.alarmFixStation) : ''}</strong>
                 </p>
                 <button className="btn info" onClick={() => setFixingAlarm(true)}>
                   {t('fixAlarm')}
@@ -325,7 +396,7 @@ export default function App() {
           <Ejection
             name={ejection.name}
             color={ejection.color}
-            text={t('ejected')}
+            text={ejection.text}
             onDone={() => setEjection(null)}
           />
         )}

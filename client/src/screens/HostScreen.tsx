@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostView, Lang, OptionalRole } from '@aul/shared';
-import { OPTIONAL_ROLES } from '@aul/shared';
+import { OPTIONAL_ROLES, STATIONS, stationLabel } from '@aul/shared';
 import QRCode from 'qrcode';
 import { socket } from '../socket';
 import Crewmate from '../components/Crewmate';
@@ -40,6 +40,7 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
   const [joinQr, setJoinQr] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [lanUrl, setLanUrl] = useState<string | null>(null);
+  const [stationDraft, setStationDraft] = useState<string[]>(['', '', '', '', '', '', '', '']);
 
   useEffect(() => {
     fetch('/api/lan')
@@ -57,6 +58,7 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
       if (res.ok && res.data) {
         setView(res.data);
         setSettings(res.data.settings);
+        setStationDraft(STATIONS.map((s, i) => res.data!.settings.stationNames?.[i] ?? ''));
         if (save && hostToken) localStorage.setItem('aul-host', JSON.stringify({ code, hostToken }));
       } else {
         setError(t('err_ROOM_NOT_FOUND') === 'err_ROOM_NOT_FOUND' ? 'Room not found' : t('err_ROOM_NOT_FOUND'));
@@ -122,6 +124,9 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
     const onUpdate = (v: HostView) => {
       setView(v);
       setSettings(v.settings);
+      if (document.activeElement?.getAttribute('data-station-input') !== '1') {
+        setStationDraft(STATIONS.map((s, i) => v.settings.stationNames?.[i] ?? ''));
+      }
     };
     const onHackWindow = () => sound.play('reveal');
     const onClose = () => {
@@ -146,7 +151,7 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
       .catch(() => setJoinQr(null));
   }, [view?.code, lanUrl]);
 
-  const patch = (key: string, value: number | OptionalRole[] | string[]) => {
+  const patch = (key: string, value: number | boolean | OptionalRole[] | string[]) => {
     if (!settings) return;
     setSettings({ ...settings, [key]: value } as typeof settings);
     socket.emit('settings:update', { [key]: value }, (res: { ok: boolean; error?: string }) => {
@@ -268,6 +273,40 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
                   </button>
                 </div>
               ))}
+              <h2>{t('stationNames')}</h2>
+              <p className="muted">{t('stationNamesHint')}</p>
+              <div className="station-names-grid">
+                {STATIONS.map((s, i) => (
+                  <div key={s.id} className="row" style={{ margin: '4px 0' }}>
+                    <span className="badge">{s.label}</span>
+                    <input
+                      className="input"
+                      style={{ margin: 0 }}
+                      data-station-input="1"
+                      maxLength={30}
+                      placeholder={s.label}
+                      value={stationDraft[i] ?? ''}
+                      onChange={(e) => {
+                        const next = [...stationDraft];
+                        next[i] = e.target.value;
+                        setStationDraft(next);
+                      }}
+                      onBlur={() => patch('stationNames', stationDraft)}
+                    />
+                  </div>
+                ))}
+              </div>
+              <div className="row" style={{ margin: '8px 0' }}>
+                <span>{t('confirmEjects')}</span>
+                <div className="spacer" />
+                <button
+                  className={`btn ${settings.confirmEjects ? 'info' : 'ghostbtn'}`}
+                  style={{ width: 110, margin: 0, padding: '8px 0' }}
+                  onClick={() => patch('confirmEjects', !settings.confirmEjects)}
+                >
+                  {settings.confirmEjects ? 'ON' : 'OFF'}
+                </button>
+              </div>
               <h2>{t('customTasks')}</h2>
               <p className="muted">{t('customTasksHint')}</p>
               <ul className="custom-task-list">
@@ -364,7 +403,10 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
             <div className="panel center alarm-banner">
               <h2>{t('alarm')}</h2>
               <p>
-                {t('alarmFixHint')} <strong style={{ fontSize: '2rem' }}>{view.alarmFixStation}</strong>
+                {t('alarmFixHint')}{' '}
+                <strong style={{ fontSize: '2rem' }}>
+                  {view.alarmFixStation ? stationLabel(view.settings, view.alarmFixStation) : ''}
+                </strong>
               </p>
             </div>
           )}

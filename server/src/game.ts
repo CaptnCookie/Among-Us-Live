@@ -14,6 +14,7 @@ import {
   type RoomView,
   type Role,
   type SabotageType,
+  type GameStat,
   type Task,
   type VoteTally,
   type WinReason,
@@ -81,6 +82,9 @@ export class Room {
   visits: { playerId: string; stationId: string; at: number }[] = [];
   vitalsUsed = 0;
   guardUsed = 0;
+  engineerUsed = 0;
+  executionerTargetId: string | null = null;
+  stats: GameStat[] = [];
   onEmpty: (() => void) | null = null;
   emptySince: number | null = null;
   private timers: NodeJS.Timeout[] = [];
@@ -262,13 +266,21 @@ export class Room {
     for (const p of this.players) p.ghost = false;
 
     const wantsJester = this.settings.enabledSpecials.includes('jester');
+    const wantsExecutioner = this.settings.enabledSpecials.includes('executioner');
     const others = shuffle(this.players.filter((p) => p.role === 'crew'));
     let idx = 0;
     if (wantsJester && idx < others.length) others[idx++].role = 'jester';
-    for (const special of shuffle(this.settings.enabledSpecials.filter((x) => x !== 'jester'))) {
+    if (wantsExecutioner && idx < others.length) others[idx++].role = 'executioner';
+    for (const special of shuffle(this.settings.enabledSpecials.filter((x) => x !== 'jester' && x !== 'executioner'))) {
       if (idx >= others.length) break;
       others[idx++].special = special;
     }
+    const executioner = this.players.find((p) => p.role === 'executioner');
+    this.executionerTargetId = executioner
+      ? shuffle(this.players.filter((p) => p.id !== executioner.id && p.role === 'crew'))[0]?.id ??
+        shuffle(this.players.filter((p) => p.id !== executioner.id))[0]?.id ??
+        null
+      : null;
 
     const crew = this.players.filter((p) => p.role === 'crew');
     const custom = this.settings.customTasks.map((text) => ({ text: { en: text, de: text } }));
@@ -330,7 +342,7 @@ export class Room {
       });
     }
 
-    const fakers = this.players.filter((p) => p.role === 'impostor' || p.role === 'jester');
+    const fakers = this.players.filter((p) => p.role === 'impostor' || p.role === 'jester' || p.role === 'executioner');
     let f = 0;
     for (const player of fakers) {
       for (let i = 0; i < this.settings.tasksPerCrew; i++) {
@@ -375,6 +387,8 @@ export class Room {
     this.visits = [];
     this.vitalsUsed = 0;
     this.guardUsed = 0;
+    this.engineerUsed = 0;
+    this.stats = [];
     this.sessionEndsAt = Date.now() + this.settings.sessionSeconds * 1000;
     this.scheduleSessionEnd();
   }
@@ -553,6 +567,17 @@ export class Room {
     if (this.visits.length > 100) this.visits.splice(0, this.visits.length - 100);
   }
 
+  private recordStat(type: string, by: string, target: string, stationId: string | null): void {
+    this.stats.push({ type, by, target, stationId, at: Date.now() });
+    if (this.stats.length > 60) this.stats.splice(0, this.stats.length - 60);
+  }
+
+  private noisemakerAlert(victim: PlayerState): void {
+    if (victim.special !== 'noisemaker') return;
+    this.io.to(this.code).emit('noisemaker:alert', { playerId: victim.id, name: victim.name, stationId: victim.lastStationId ?? null });
+    this.recordStat('noisemaker', '', victim.name, victim.lastStationId ?? null);
+  }
+
   useGuardLog(playerId: string): { name: string; stationId: string; at: number }[] {
     const p = this.players.find((x) => x.id === playerId);
     if (!p || p.special !== 'guard' || p.ghost) throw new Error('NOT_GUARD');
@@ -692,6 +717,9 @@ export class Room {
     this.visits = [];
     this.vitalsUsed = 0;
     this.guardUsed = 0;
+    this.engineerUsed = 0;
+    this.executionerTargetId = null;
+    this.stats = [];
     this.sessionEndsAt = null;
     this.discussionEndsAt = null;
     this.votingEndsAt = null;
@@ -724,6 +752,8 @@ export class Room {
     if (target.role === 'impostor') {
       target.ghost = true;
       this.corpses.push({ playerId: target.id, stationId: target.lastStationId ?? null });
+      this.recordStat('shot_hit', sheriff.name, target.name, target.lastStationId ?? null);
+      this.noisemakerAlert(target);
       if (this.aliveImpostors().length === 0) {
         this.finish('crew', 'shot');
         return;
@@ -734,6 +764,7 @@ export class Room {
     }
     sheriff.ghost = true;
     this.corpses.push({ playerId: sheriff.id, stationId: sheriff.lastStationId ?? null });
+    this.recordStat('shot_miss', sheriff.name, target.name, null);
     if (this.checkWin()) return;
     this.meetingReason = 'tag';
     this.beginDiscussion();
@@ -742,9 +773,12 @@ export class Room {
   confirmTag(playerId: string): void {
     const p = this.players.find((x) => x.id === playerId);
     if (!p || p.ghost || this.phase !== 'playing' || !this.pendingTags.has(playerId)) throw new Error('NOT_TAGGED');
+    const byId = this.pendingTags.get(playerId)!;
     this.pendingTags.delete(playerId);
     p.ghost = true;
     this.corpses.push({ playerId: p.id, stationId: p.lastStationId ?? null });
+    this.recordStat('tag', this.players.find((x) => x.id === byId)?.name ?? '?', p.name, p.lastStationId ?? null);
+    this.noisemakerAlert(p);
     if (this.checkWin()) return;
     this.meetingReason = 'tag';
     this.beginDiscussion();
@@ -784,6 +818,21 @@ export class Room {
     this.corpses.splice(idx, 1);
     this.meetingReason = 'report';
     this.beginDiscussion();
+  }
+
+  useEngineerFix(playerId: string): void {
+    const p = this.players.find((x) => x.id === playerId);
+    if (!p || p.special !== 'engineer' || p.ghost) throw new Error('NOT_ENGINEER');
+    if (this.phase !== 'playing') throw new Error('NOT_PLAYING');
+    if (this.engineerUsed >= 1) throw new Error('NO_ENGINEER_LEFT');
+    const now = Date.now();
+    const hasLocked = this.tasks.some((t) => t.lockedUntil && t.lockedUntil > now);
+    if (!this.alarmFixStation && !hasLocked) throw new Error('NOTHING_TO_FIX');
+    this.engineerUsed++;
+    this.alarmFixStation = null;
+    for (const t of this.tasks) {
+      if (t.lockedUntil && t.lockedUntil > now) t.lockedUntil = null;
+    }
   }
 
   useVitals(playerId: string): { alive: string[]; dead: string[] } {
@@ -843,17 +892,26 @@ export class Room {
     tally.sort((a, b) => b.count - a.count);
 
     let ejected: string | null = null;
+    let ejectedRole: Role | null = null;
     const top = tally[0];
     if (top && top.playerId !== null && (tally.length === 1 || top.count > tally[1].count)) {
       ejected = top.playerId;
       const p = this.players.find((x) => x.id === ejected);
-      if (p) p.ghost = true;
+      if (p) {
+        p.ghost = true;
+        ejectedRole = this.settings.confirmEjects ? p.role : null;
+        this.recordStat('eject', '', p.name, null);
+      }
     }
-    this.voteResult = { ejected, tally };
+    this.voteResult = { ejected, ejectedRole, tally };
     if (ejected) {
       const p = this.players.find((x) => x.id === ejected);
       if (p?.role === 'jester') {
         this.finish('jester', 'jester_voted');
+        return;
+      }
+      if (ejected === this.executionerTargetId) {
+        this.finish('executioner', 'executioner_target');
         return;
       }
     }
@@ -904,6 +962,13 @@ export class Room {
         .filter(Boolean)
         .slice(0, 20);
     }
+    if (Array.isArray(patch.stationNames)) {
+      const names = patch.stationNames.map((x) => String(x ?? '').trim().slice(0, 30));
+      this.settings.stationNames = STATIONS.map((_, i) => names[i] ?? '');
+    }
+    if (typeof patch.confirmEjects === 'boolean') {
+      this.settings.confirmEjects = patch.confirmEjects;
+    }
   }
 
   view(forId: string): RoomView {
@@ -940,6 +1005,9 @@ export class Room {
         vitalsLeft: p?.special === 'scientist' ? Math.max(0, 3 - this.vitalsUsed) : 0,
         canGuard: p?.special === 'guard' && !p.ghost && this.phase === 'playing' && this.guardUsed < 1,
         guardLeft: p?.special === 'guard' ? Math.max(0, 1 - this.guardUsed) : 0,
+        canEngineer: p?.special === 'engineer' && !p.ghost && this.phase === 'playing' && this.engineerUsed < 1,
+        engineerLeft: p?.special === 'engineer' ? Math.max(0, 1 - this.engineerUsed) : 0,
+        executionerTarget: p?.role === 'executioner' ? this.executionerTargetId : null,
         shieldTargetId: p?.special === 'doctor' ? this.shieldTargetId : null,
         hackCode: isImpostor ? this.hackCode : null,
         tagReadyAt: isImpostor ? this.tagReadyAt.get(forId) ?? null : null,
@@ -964,6 +1032,7 @@ export class Room {
       winner: this.winner,
       winReason: this.winReason,
       sessionEndsAt: this.phase === 'playing' ? this.sessionEndsAt : null,
+      stats: this.phase === 'gameover' ? this.stats : [],
     };
   }
 }
@@ -1269,6 +1338,13 @@ export function registerGameHandlers(io: Server): void {
         cb?.({ ok: false, error: err instanceof Error ? err.message : 'UNKNOWN_ERROR' });
       }
     });
+
+    socket.on('engineer:fix', (cb) =>
+      respond(cb, () => {
+        if (!room) throw new Error('NO_ROOM');
+        room.useEngineerFix(socket.id);
+      }),
+    );
 
     socket.on('meeting:vote', (targetId, cb) =>
       respond(cb, () => {

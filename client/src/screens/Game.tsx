@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { Lang, RoomView, Task } from '@aul/shared';
-import { stationCode } from '@aul/shared';
+import { stationCode, stationLabel } from '@aul/shared';
 import { socket } from '../socket';
 import { sound } from '../sound';
+import { vibrate } from '../haptics';
 import Crewmate from '../components/Crewmate';
 import { QRScanner } from '../components/QRScanner';
+import RoleReveal from '../components/RoleReveal';
 import type { Notify } from '../App';
 
 type T = (key: string) => string;
@@ -33,11 +35,17 @@ export default function Game({
           ? t('roleScientist')
           : room.you.special === 'guard'
             ? t('roleGuard')
-            : isJester
-            ? t('roleJester')
-            : isImpostor
-              ? t('impostorYou')
-              : t('crewYou');
+            : room.you.special === 'engineer'
+              ? t('roleEngineer')
+              : room.you.special === 'noisemaker'
+                ? t('roleNoisemaker')
+                : room.you.role === 'executioner'
+                  ? t('roleExecutioner')
+                  : isJester
+                    ? t('roleJester')
+                    : isImpostor
+                      ? t('impostorYou')
+                      : t('crewYou');
   const roleGoal =
     room.you.special === 'doctor'
       ? t('doctorGoal')
@@ -47,11 +55,17 @@ export default function Game({
           ? t('scientistGoal')
           : room.you.special === 'guard'
             ? t('guardGoal')
-            : isJester
-            ? t('jesterGoal')
-            : isImpostor
-              ? t('impostorGoal')
-              : t('crewGoal');
+            : room.you.special === 'engineer'
+              ? t('engineerGoal')
+              : room.you.special === 'noisemaker'
+                ? t('noisemakerGoal')
+                : room.you.role === 'executioner'
+                  ? t('executionerGoal')
+                  : isJester
+                    ? t('jesterGoal')
+                    : isImpostor
+                      ? t('impostorGoal')
+                      : t('crewGoal');
   const [scanningTask, setScanningTask] = useState<Task | null>(null);
   const [tick, setTick] = useState(0);
   const [manualCode, setManualCode] = useState('');
@@ -62,6 +76,7 @@ export default function Game({
   const [reporting, setReporting] = useState(false);
   const [vitalsResult, setVitalsResult] = useState<{ alive: string[]; dead: string[] } | null>(null);
   const [guardLog, setGuardLog] = useState<{ name: string; stationId: string; at: number }[] | null>(null);
+  const [showRole, setShowRole] = useState(false);
   const hacked = !!room.hackUntil && room.hackUntil > Date.now();
   const hackWindowOpen = !!room.hackWindowUntil && room.hackWindowUntil > Date.now();
   const tagCooldownLeft = room.you.tagReadyAt
@@ -89,6 +104,7 @@ export default function Game({
     const onTagged = () => {
       setTagged(true);
       sound.play('tagged');
+      vibrate([400, 100, 400]);
     };
     const onBlocked = () => notify(t('tagBlocked'));
     const onDenied = () => notify(t('tagDenied'));
@@ -205,6 +221,18 @@ export default function Game({
     });
   };
 
+  const engineerFix = () => {
+    socket.emit('engineer:fix', (res: { ok: boolean; error?: string }) => {
+      if (res.ok) {
+        notify(t('sabotageFixed'));
+        sound.play('task');
+      } else {
+        const key = `err_${res.error ?? ''}`;
+        notify(t(key) === key ? t('err_default') : t(key));
+      }
+    });
+  };
+
   const openTasks = room.you.tasks.filter((task) => !task.done);
   const doneCount = room.you.tasks.length - openTasks.length;
 
@@ -216,6 +244,19 @@ export default function Game({
         </div>
         <strong>{roleTitle}</strong>
         <div className="muted">{roleGoal}</div>
+        {room.you.role === 'executioner' && room.you.executionerTarget && (
+          <div className="role-impostors">
+            {t('executionerTarget')}:{' '}
+            <strong>{room.players.find((p) => p.id === room.you.executionerTarget)?.name ?? '?'}</strong>
+          </div>
+        )}
+        <button
+          className="btn ghostbtn role-again"
+          style={{ width: 'auto', padding: '4px 12px', margin: '8px auto 0' }}
+          onClick={() => setShowRole(true)}
+        >
+          {t('myRole')}
+        </button>
         {isImpostor && (
           <div className="role-impostors">
             {t('impostorsAre')}{' '}
@@ -240,7 +281,7 @@ export default function Game({
             const locked = !!task.lockedUntil && task.lockedUntil > Date.now();
             return (
               <div key={task.id} className={`task ${task.done ? 'done' : ''} ${locked ? 'locked' : ''}`}>
-                <div className="station">{task.stationId}</div>
+                <div className="station">{stationLabel(room.settings, task.stationId)}</div>
                 <div>
                   <div>{task.text[lang]}</div>
                   {task.common && <div className="muted">🌍 {t('commonTaskMark')}</div>}
@@ -454,6 +495,19 @@ export default function Game({
         </>
       )}
 
+      {room.you.special === 'engineer' && !room.you.ghost && (
+        <>
+          <h2>{t('engineerTitle')}</h2>
+          {room.you.engineerLeft > 0 ? (
+            <button className="btn info" onClick={engineerFix}>
+              {t('engineerFix')} ({room.you.engineerLeft})
+            </button>
+          ) : (
+            <p className="muted">{t('engineerEmpty')}</p>
+          )}
+        </>
+      )}
+
       {isJester && !room.you.ghost && (
         <div className="panel center">
           <strong>{t('jesterGoal')}</strong>
@@ -560,6 +614,16 @@ export default function Game({
             {t('denyTag')}
           </button>
         </div>
+      )}
+
+      {showRole && (
+        <RoleReveal
+          isImpostor={isImpostor}
+          color={room.players.find((p) => p.id === room.you.id)?.color ?? 0}
+          title={roleTitle}
+          goal={roleGoal}
+          onDone={() => setShowRole(false)}
+        />
       )}
     </div>
   );

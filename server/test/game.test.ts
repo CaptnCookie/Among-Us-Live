@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import type { Server } from 'socket.io';
-import { DEFAULT_SETTINGS, HEARTBEAT_TIMEOUT_MS, LOBBY_KICK_MS, STATIONS, stationCode } from '@aul/shared';
+import { DEFAULT_SETTINGS, HEARTBEAT_TIMEOUT_MS, LOBBY_KICK_MS, STATIONS, stationCode, stationLabel } from '@aul/shared';
 import { TASK_PACK } from '@aul/shared/tasks';
 import { GAME_CLOSE_MS, GameManager, Room } from '../src/game.js';
 
@@ -1095,4 +1095,108 @@ test('a lobby-kicked player is told the room is gone instead of a frozen screen'
   assert.ok(!room.players.some((p) => p.id === 'p1'));
   assert.ok(events.some((e) => e.to === 'p1' && e.event === 'room:close'), 'kicked socket receives room:close');
   assert.equal(room.resumeByToken(token, 'new'), null);
+});
+
+test('the executioner wins when their target is voted out', () => {
+  const room = makeRoom(5, { enabledSpecials: ['executioner'] });
+  room.start();
+  const exec = room.players.find((p) => p.role === 'executioner')!;
+  const target = room.players.find((p) => p.id === room.executionerTargetId)!;
+  assert.ok(exec && target && exec.id !== target.id);
+  assert.ok(room.tasks.filter((t) => t.assignedTo === exec.id).every((t) => t.fake), 'executioner only gets fake tasks');
+  assert.equal(room.view(exec.id).you.executionerTarget, target.id);
+  assert.equal(room.view(target.id).you.executionerTarget, null, 'target identity stays hidden from others');
+
+  room.phase = 'voting';
+  for (const p of room.alivePlayers()) room.castVote(p.id, target.id);
+  assert.equal(room.phase, 'gameover');
+  assert.equal(room.winner, 'executioner');
+  assert.equal(room.winReason, 'executioner_target');
+});
+
+test('tagging the noisemaker alerts everyone with the station', () => {
+  const events: Array<{ to: string; event: string; data: unknown }> = [];
+  const recordingIo = {
+    to: (target: string) => ({
+      emit: (event: string, data?: unknown) => {
+        events.push({ to: target, event, data });
+      },
+    }),
+  } as unknown as Server;
+  const room = track(new Room(recordingIo, 'TEST'));
+  for (let i = 0; i < 5; i++) room.addPlayer(`p${i}`, `P${i}`, false);
+  room.settings = { ...DEFAULT_SETTINGS, killCooldownSeconds: 0, enabledSpecials: ['noisemaker'] };
+  room.start();
+  const noise = room.players.find((p) => p.special === 'noisemaker')!;
+  const impostor = impostorOf(room);
+  noise.lastStationId = 'C';
+
+  room.tagReadyAt.set(impostor.id, Date.now() - 1);
+  room.tagImpostorAction(impostor.id, noise.id);
+  room.confirmTag(noise.id);
+
+  const alert = events.find((e) => e.event === 'noisemaker:alert');
+  assert.ok(alert, 'room-wide alert emitted');
+  assert.deepEqual((alert as { data: { playerId: string; stationId: string } }).data, { playerId: noise.id, name: noise.name, stationId: 'C' });
+  assert.ok(room.stats.some((s) => s.type === 'noisemaker' && s.target === noise.name), 'alert shows up in the stats');
+});
+
+test('a denied tag does not trigger the noisemaker alert', () => {
+  const events: Array<{ event: string }> = [];
+  const recordingIo = {
+    to: (target: string) => ({
+      emit: (event: string) => {
+        events.push({ event });
+      },
+    }),
+  } as unknown as Server;
+  const room = track(new Room(recordingIo, 'TEST'));
+  for (let i = 0; i < 5; i++) room.addPlayer(`p${i}`, `P${i}`, false);
+  room.settings = { ...DEFAULT_SETTINGS, killCooldownSeconds: 0, enabledSpecials: ['noisemaker'] };
+  room.start();
+  const noise = room.players.find((p) => p.special === 'noisemaker')!;
+  const impostor = impostorOf(room);
+  room.tagReadyAt.set(impostor.id, Date.now() - 1);
+  room.tagImpostorAction(impostor.id, noise.id);
+  room.denyTag(noise.id);
+  assert.ok(!events.some((e) => e.event === 'noisemaker:alert'));
+  assert.equal(noise.ghost, false);
+});
+
+test('the engineer can fix an active sabotage once from anywhere', () => {
+  const room = makeRoom(5, { enabledSpecials: ['engineer'] });
+  room.start();
+  const engineer = room.players.find((p) => p.special === 'engineer')!;
+  const impostor = impostorOf(room);
+  assert.equal(room.view(engineer.id).you.canEngineer, true);
+  assert.throws(() => room.useEngineerFix(engineer.id), /NOTHING_TO_FIX/);
+
+  room.sabotage('alarm', impostor.id);
+  room.useEngineerFix(engineer.id);
+  assert.equal(room.alarmFixStation, null, 'alarm fixed remotely');
+  assert.equal(room.view(engineer.id).you.engineerLeft, 0);
+  assert.throws(() => room.useEngineerFix(engineer.id), /NO_ENGINEER_LEFT/);
+
+  const room2 = makeRoom(5, { enabledSpecials: ['engineer'] });
+  room2.start();
+  const engineer2 = room2.players.find((p) => p.special === 'engineer')!;
+  const impostor2 = impostorOf(room2);
+  room2.sabotageReadyAt = 0;
+  room2.sabotage('lock', impostor2.id);
+  room2.useEngineerFix(engineer2.id);
+  assert.ok(room2.tasks.every((t) => !t.lockedUntil || t.lockedUntil <= Date.now()), 'locks cleared remotely');
+});
+
+test('station names are sanitized and used for labels', () => {
+  const room = makeRoom(3);
+  room.updateSettings('p0', { stationNames: ['  Kitchen  ', '', 'Flur', 'x'.repeat(50)] });
+  assert.equal(room.settings.stationNames[0], 'Kitchen');
+  assert.equal(room.settings.stationNames[1], '');
+  assert.equal(room.settings.stationNames[2], 'Flur');
+  assert.equal(room.settings.stationNames[3].length, 30);
+  assert.equal(room.settings.stationNames.length, 8);
+  assert.equal(stationLabel(room.settings, 'A'), 'Kitchen');
+  assert.equal(stationLabel(room.settings, 'B'), 'B');
+  room.updateSettings('p0', { confirmEjects: false });
+  assert.equal(room.settings.confirmEjects, false);
 });
