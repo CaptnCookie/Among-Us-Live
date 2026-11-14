@@ -76,9 +76,11 @@ export default function Meeting({
         <div className="panel center">
           <h2>{t('discuss')}</h2>
           {meeting?.discussionEndsAt && <p>{t('voteNow')}: <Countdown endsAt={meeting.discussionEndsAt} /></p>}
-          <button className="btn info" onClick={skipDiscussion}>
-            {t('voteNow')}
-          </button>
+          {!room.you.ghost && (
+            <button className="btn info" onClick={skipDiscussion}>
+              {t('voteNow')}
+            </button>
+          )}
         </div>
       )}
 

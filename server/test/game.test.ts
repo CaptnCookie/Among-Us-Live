@@ -812,3 +812,35 @@ test('disconnect during the game keeps the player seated for reconnect', () => {
   room.sweep();
   assert.ok(room.players.some((p) => p.id === crew[0].id), 'in-game players are never swept, only marked offline');
 });
+
+test('scientist can be enabled in settings', () => {
+  const room = makeRoom(4);
+  room.updateSettings('p0', { enabledSpecials: ['scientist'] });
+  assert.deepEqual(room.settings.enabledSpecials, ['scientist'], 'scientist toggle must not be filtered out');
+});
+
+test('jester keeps the impostor from winning by crew parity', () => {
+  const room = makeRoom(4, { enabledSpecials: ['jester'], tasksPerCrew: 1 });
+  room.start();
+  const impostor = impostorOf(room);
+  const crew = crewOf(room);
+  room.tagReadyAt.set(impostor.id, Date.now() - 1);
+  room.tagImpostorAction(impostor.id, crew[0].id);
+  room.confirmTag(crew[0].id);
+
+  assert.equal(room.phase, 'meeting', 'one crew + one jester alive: no parity win yet');
+  assert.equal(room.winner, null);
+
+  room.skipDiscussion(crew[1].id);
+  room.castVote(impostor.id, null);
+  room.castVote(crew[1].id, null);
+  room.castVote(room.players.find((p) => p.role === 'jester')!.id, null);
+  assert.equal(room.phase, 'playing', 'skip vote returns to playing');
+
+  const jester = room.players.find((p) => p.role === 'jester')!;
+  room.tagReadyAt.set(impostor.id, Date.now() - 1);
+  room.tagImpostorAction(impostor.id, jester.id);
+  room.confirmTag(jester.id);
+  assert.equal(room.phase, 'gameover', 'only the jester left: impostor parity win');
+  assert.equal(room.winner, 'impostor');
+});

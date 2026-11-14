@@ -183,6 +183,7 @@ export default function App() {
   const alarmActive = !!room?.alarmFixStation;
 
   useEffect(() => {
+    if (alarmActive && room?.phase === 'playing') sound.startAlarm();
     if (!alarmActive || room?.phase === 'gameover') sound.stopAlarm();
     if (!alarmActive) setFixingAlarm(false);
   }, [alarmActive, room?.phase]);

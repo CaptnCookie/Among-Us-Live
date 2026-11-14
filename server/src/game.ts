@@ -2,6 +2,7 @@ import {
   DEFAULT_SETTINGS,
   HEARTBEAT_TIMEOUT_MS,
   LOBBY_KICK_MS,
+  OPTIONAL_ROLES,
   QR_PREFIX,
   type HostView,
   STATIONS,
@@ -399,6 +400,10 @@ export class Room {
   clearTimers(): void {
     for (const t of this.timers) clearTimeout(t);
     this.timers = [];
+  }
+
+  close(): void {
+    this.clearTimers();
     clearInterval(this.sweeper);
   }
 
@@ -420,7 +425,9 @@ export class Room {
       this.finish('crew', 'tasks');
       return true;
     }
-    if (this.aliveImpostors().length >= this.aliveCrew().length && this.aliveImpostors().length > 0) {
+    const impostors = this.aliveImpostors().length;
+    const others = this.alivePlayers().length - impostors;
+    if (impostors > 0 && impostors >= others) {
       this.finish('impostor', 'impostors_equal');
       return true;
     }
@@ -790,8 +797,7 @@ export class Room {
       }
     }
     if (Array.isArray(patch.enabledSpecials)) {
-      const valid: readonly string[] = ['jester', 'doctor', 'sheriff'];
-      this.settings.enabledSpecials = patch.enabledSpecials.filter((x) => valid.includes(x));
+      this.settings.enabledSpecials = patch.enabledSpecials.filter((x) => OPTIONAL_ROLES.includes(x));
     }
     if (Array.isArray(patch.customTasks)) {
       this.settings.customTasks = patch.customTasks
@@ -892,7 +898,7 @@ export class GameManager {
     if (!room) return;
     const connected = room.players.filter((p) => p.connected);
     if (connected.length === 0) {
-      room.clearTimers();
+      room.close();
       for (const token of room.tokens.keys()) {
         this.tokenRooms.delete(token);
       }
