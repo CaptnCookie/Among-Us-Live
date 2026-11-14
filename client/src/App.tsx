@@ -88,6 +88,7 @@ export default function App() {
 
   useEffect(() => {
     const onAlarm = () => {
+      if (window.location.pathname === '/qr-sheet' || window.location.pathname === '/host') return;
       sound.startAlarm();
       vibrate([300, 120, 300]);
     };

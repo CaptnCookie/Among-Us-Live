@@ -1013,7 +1013,6 @@ export class Room {
         tagReadyAt: isImpostor ? this.tagReadyAt.get(forId) ?? null : null,
         sabotageReadyAt: isImpostor ? this.sabotageReadyAt || null : null,
       },
-      stationLabels: STATIONS.map((s) => s.label),
       taskProgress: { done: this.tasks.filter((t) => t.done && !t.fake).length, total: this.tasks.filter((t) => !t.fake).length },
       yourToken: this.tokenFor(forId),
       meeting: this.meetingReason

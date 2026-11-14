@@ -119,7 +119,6 @@ export type RoomView = {
     tagReadyAt: number | null;
     sabotageReadyAt: number | null;
   };
-  stationLabels: string[];
   taskProgress: { done: number; total: number };
   stats: GameStat[];
   yourToken: string | null;

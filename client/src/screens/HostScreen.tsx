@@ -4,6 +4,7 @@ import { OPTIONAL_ROLES, STATIONS, stationLabel } from '@aul/shared';
 import QRCode from 'qrcode';
 import { socket } from '../socket';
 import Crewmate from '../components/Crewmate';
+import InfoTip from '../components/InfoTip';
 import SpaceShooter from '../components/SpaceShooter';
 import { sound } from '../sound';
 import { copyText } from '../clipboard';
@@ -124,6 +125,7 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
     const onUpdate = (v: HostView) => {
       setView(v);
       setSettings(v.settings);
+      if (!v.alarmFixStation || v.phase !== 'playing') sound.stopAlarm();
       if (document.activeElement?.getAttribute('data-station-input') !== '1') {
         setStationDraft(STATIONS.map((s, i) => v.settings.stationNames?.[i] ?? ''));
       }
@@ -258,7 +260,10 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
               <h2>{t('specialRoles')}</h2>
               {OPTIONAL_ROLES.map((role: OptionalRole) => (
                 <div key={role} className="row" style={{ margin: '8px 0' }}>
-                  <span>{t(`roleBadge${role.charAt(0).toUpperCase()}${role.slice(1)}`)}</span>
+                  <span>
+                    {t(`roleBadge${role.charAt(0).toUpperCase()}${role.slice(1)}`)}
+                    <InfoTip text={t(`${role}Goal`)} />
+                  </span>
                   <div className="spacer" />
                   <button
                     className={`btn ${settings.enabledSpecials.includes(role) ? 'info' : 'ghostbtn'}`}
@@ -297,7 +302,10 @@ export default function HostScreen({ t, lang, setLang }: { t: T; lang: Lang; set
                 ))}
               </div>
               <div className="row" style={{ margin: '8px 0' }}>
-                <span>{t('confirmEjects')}</span>
+                <span>
+                  {t('confirmEjects')}
+                  <InfoTip text={t('confirmEjectsHint')} />
+                </span>
                 <div className="spacer" />
                 <button
                   className={`btn ${settings.confirmEjects ? 'info' : 'ghostbtn'}`}
