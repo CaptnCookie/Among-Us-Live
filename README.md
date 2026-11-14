@@ -30,7 +30,35 @@ Das komplette Spielkonzept findest du in [CONCEPT.md](CONCEPT.md).
 
 ## Requirements
 
-- Node.js 20+
+- Node.js 20+ (nothing else)
+
+## Quick start (host laptop)
+
+Run the start script for your system — it checks Node.js, installs
+dependencies on first start, builds the game, and starts the server:
+
+- **Windows:** double-click `start.bat`
+- **macOS / Linux:** `./start.sh`
+
+Then:
+
+1. Open the printed URL (e.g. `http://192.168.x.x:3001`) on the host laptop and
+   go to `/host` to create a room.
+2. Phones scan the join QR code shown on the dashboard (same Wi-Fi network).
+
+To run it again later, just run the same script — it rebuilds and restarts.
+If the port is busy, an older instance is still running; stop it first or use
+`PORT=3002` (macOS/Linux) / `set PORT=3002` (Windows) before starting.
+
+## Manual start
+
+```bash
+npm install
+npm start            # builds the client, then serves everything on http://localhost:3001
+```
+
+`npm start` rebuilds the client automatically. To serve a previously built client
+without rebuilding, use `npm run start:server`.
 
 ## Run (development)
 
@@ -44,16 +72,6 @@ npm run dev:client   # 2. client on http://localhost:5173 (run in a second termi
 
 All players on the same network open `http://<host-ip>:5173`.
 If you see `ECONNREFUSED` proxy errors, the server is not running (yet).
-
-## Run (production-style)
-
-```bash
-npm install
-npm start            # builds the client, then serves everything on http://localhost:3001
-```
-
-`npm start` rebuilds the client automatically. To serve a previously built client
-without rebuilding, use `npm run start:server`.
 
 ## How to play
 
@@ -75,8 +93,8 @@ without rebuilding, use `npm run start:server`.
 ## Tests
 
 ```bash
-npm test        # 23 game-logic unit tests (roles, tasks, votes, timers, reattach, sabotage, hack)
-npm run smoke   # boots the server and simulates full games via sockets (30 checks)
+npm test        # game-logic unit tests (roles, tasks, votes, timers, reattach, sabotage, hack)
+npm run smoke   # boots the server and simulates full games via sockets
 ```
 
 ## Structure
